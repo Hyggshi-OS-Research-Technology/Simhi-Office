@@ -15,7 +15,12 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
       - name: Package
-        run: cmake --build build --target package
+        run: |
+          if ! cmake --build build --target package > package.log 2>&1; then
+            while IFS= read -r line; do echo "::error::$line"; done < package.log
+            exit 1
+          fi
+          cat package.log
       - name: Upload Debian package
         uses: actions/upload-artifact@v4
         with:
