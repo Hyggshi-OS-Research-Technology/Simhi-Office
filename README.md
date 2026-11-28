@@ -20,14 +20,14 @@ Cần compiler hỗ trợ C++23, CMake ≥ 3.21, Ninja, Qt ≥ 6.4 (Core, Gui, W
 
 ```sh
 sudo apt update
-sudo apt install build-essential cmake ninja-build qt6-base-dev
+sudo apt install build-essential cmake ninja-build qt6-base-dev dpkg-dev file
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 ./build/simhi-office
 ```
 
-Tắt test nếu không cần Qt Test: `-DBUILD_TESTING=OFF`. Xây gói DEB trên Debian với `cmake --build build --target package`; CPack dùng `dpkg-shlibdeps` để xác định phụ thuộc runtime. Cài gói tạo ra bằng `sudo apt install ./build/simhi-office-*.deb`. Cần kiểm thử gói trên hệ đích trước khi phát hành.
+Tắt test nếu không cần Qt Test: `-DBUILD_TESTING=OFF`. Xây gói DEB trên Debian với `cmake --build build --target package`; CPack dùng `dpkg-shlibdeps` để xác định phụ thuộc runtime. Cài gói tạo ra bằng `sudo apt install ./build/simhi-office-*.deb`. Workflow GitHub Actions cũng build và kiểm thử trong container Debian 12, rồi tải gói DEB lên mục artifacts của lượt chạy. Cần kiểm thử gói trên hệ đích trước khi phát hành.
 
 ## Cấu trúc
 

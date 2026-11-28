@@ -6,7 +6,7 @@ jobs:
     container: debian:12
     steps:
       - name: Install dependencies
-        run: apt-get update && apt-get install -y git ca-certificates build-essential cmake ninja-build qt6-base-dev dpkg-dev
+        run: apt-get update && apt-get install -y git ca-certificates build-essential cmake ninja-build qt6-base-dev dpkg-dev file
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -15,12 +15,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
       - name: Package
-        run: |
-          if ! cmake --build build --target package > package.log 2>&1; then
-            while IFS= read -r line; do echo "::error::$line"; done < package.log
-            exit 1
-          fi
-          cat package.log
+        run: cmake --build build --target package
       - name: Upload Debian package
         uses: actions/upload-artifact@v4
         with:
