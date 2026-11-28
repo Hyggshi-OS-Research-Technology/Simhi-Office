@@ -10,10 +10,13 @@ add_library(simhi_core Core/FileIO.cpp Core/Csv.cpp)
 target_include_directories(simhi_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(simhi_core PUBLIC Qt6::Core)
 
+add_library(simhi_word Shared/EditorWindow.cpp SimhiWord/WordWindow.cpp SimhiWord/WordDocument.cpp)
+target_link_libraries(simhi_word PUBLIC simhi_core Qt6::Widgets Qt6::PrintSupport)
+
 add_executable(simhi-office
-    OfficeHub/main.cpp OfficeHub/Hub.cpp Shared/EditorWindow.cpp
-    SimhiWord/WordWindow.cpp SimhiExcel/SheetWindow.cpp SimhiPowerPoint/SlideWindow.cpp)
-target_link_libraries(simhi-office PRIVATE simhi_core Qt6::Widgets Qt6::PrintSupport)
+    OfficeHub/main.cpp OfficeHub/Hub.cpp
+    SimhiExcel/SheetWindow.cpp SimhiPowerPoint/SlideWindow.cpp)
+target_link_libraries(simhi-office PRIVATE simhi_word)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -21,6 +24,10 @@ if(BUILD_TESTING)
     add_executable(simhi-core-tests Tests/CoreTests.cpp)
     target_link_libraries(simhi-core-tests PRIVATE simhi_core Qt6::Test)
     add_test(NAME core COMMAND simhi-core-tests)
+    add_executable(simhi-word-tests Tests/WordTests.cpp)
+    target_link_libraries(simhi-word-tests PRIVATE simhi_word Qt6::Test)
+    add_test(NAME word COMMAND simhi-word-tests)
+    set_tests_properties(word PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 include(GNUInstallDirs)

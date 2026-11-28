@@ -7,12 +7,12 @@ Simhi Office là nền tảng bộ ứng dụng văn phòng desktop **offline-fi
 Đây **chưa phải** bộ Office hoàn chỉnh và chưa tương thích Microsoft Office. Các ứng dụng hiện có:
 
 - **Office Hub:** tạo tài liệu, mở tệp, tối đa 10 tài liệu gần đây (đường dẫn lưu bằng `QSettings` trên máy).
-- **Simhi Word:** soạn thảo, đậm/nghiêng/gạch chân; mở/lưu TXT UTF-8, lưu văn bản có định dạng vào `.simhiword` (JSON chứa HTML của Qt), xuất PDF. Lưu TXT sẽ mất định dạng và có cảnh báo.
+- **Simhi Word:** thanh công cụ theo nhóm Trang đầu/Chèn/Xem lại; chọn phông, cỡ, màu, đậm/nghiêng/gạch chân/gạch ngang, kiểu tiêu đề, căn lề, danh sách; chèn bảng, ảnh, liên kết; hoàn tác/làm lại, tìm và thay thế, đếm từ, zoom và xuất PDF. Mở/lưu TXT UTF-8 và `.simhiword` (JSON chứa HTML của Qt; phiên bản 2 nhúng ảnh). Lưu TXT sẽ mất định dạng, bảng và ảnh và có cảnh báo.
 - **Simhi Excel:** chỉnh sửa ô và mở/lưu CSV UTF-8, hỗ trợ dấu phẩy, dấu ngoặc kép và xuống dòng trong trường. Dữ liệu ô là văn bản thuần, **không tính công thức**. Lưới mới có 100 hàng × 26 cột; tệp nhập được giới hạn 1.000 hàng × 256 cột. CSV không lưu định dạng.
 - **Simhi PowerPoint:** phác thảo nhiều trang chiếu dạng văn bản, thêm/xóa trang và lưu `.simhislides` (JSON). Chưa có bố cục, trình chiếu hoặc đối tượng đồ họa.
 - Hỏi trước khi đóng/mở đè lên tài liệu có thay đổi; ghi tệp bằng `QSaveFile` để tránh thay thế tệp khi ghi thất bại.
 
-**Chưa hỗ trợ DOCX, XLSX, PPTX, ODF, SQLite, ảnh/bảng, biểu đồ, animation, autosave hoặc recovery.** Không đổi đuôi các tệp nội bộ thành định dạng Office. Tương thích OOXML và bảo toàn nội dung khi mở/lưu là mục tiêu quan trọng, nhưng cần engine, bộ kiểm thử và các quyết định thư viện riêng trước khi có thể tuyên bố hỗ trợ.
+**Chưa hỗ trợ DOCX, XLSX, PPTX, ODF, SQLite, biểu đồ, animation, autosave hoặc recovery.** Không đổi đuôi các tệp nội bộ thành định dạng Office. Tương thích OOXML và bảo toàn nội dung khi mở/lưu là mục tiêu quan trọng, nhưng cần engine, bộ kiểm thử và các quyết định thư viện riêng trước khi có thể tuyên bố hỗ trợ.
 
 ## Build trên Debian 12+
 
@@ -56,4 +56,4 @@ Bản này nhắm đến hệ Linux x86_64 có glibc từ Debian 12 trở lên, 
 3. Mở rộng Word (bảng/ảnh), spreadsheet (công thức/charts), presentation (layout/objects), rồi đến ODF.
 4. Thêm autosave/recovery, templates, settings/theme và kiểm thử đóng gói Debian. Cloud/AI là tùy chọn, không phụ thuộc vào mạng.
 
-Định dạng nội bộ version 1 là thử nghiệm, chưa đảm bảo ổn định lâu dài. Hãy giữ bản sao lưu tài liệu quan trọng.
+Simhi Word tham khảo phạm vi tính năng của [WordCraft](https://github.com/storytold/wordcraft), không sử dụng mã nguồn WordCraft; hai dự án dùng engine và định dạng khác nhau. Đây không phải bản sao đầy đủ: chưa có DOCX, track changes, chú thích, mail merge, trình bày trang chính xác hay kiểm tra chính tả. HTML nội bộ dùng tập con do Qt hỗ trợ, không bảo đảm giữ nguyên mọi nội dung rich text dán từ ứng dụng khác. Ảnh được nhúng khi lưu `.simhiword`, tối đa 40 triệu pixel/ảnh và 100 MB/tài liệu. Các tệp `.simhiword` phiên bản 1 vẫn mở được; phiên bản 2 không mở được trong các bản Simhi Office cũ. Định dạng nội bộ còn thử nghiệm, chưa đảm bảo ổn định lâu dài. Hãy giữ bản sao lưu tài liệu quan trọng.
