@@ -1,6 +1,11 @@
 #include "SimhiWord/WordDocument.h"
 #include "SimhiWord/WordWindow.h"
 #include <QAction>
+#include <QApplication>
+#include <QDialog>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTimer>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -48,6 +53,23 @@ private slots:
         QTextDocument doc; QString error;
         const QByteArray v1 = R"({"format":"simhi-word","version":1,"html":"<p>old</p>"})";
         QVERIFY(Simhi::Word::decode(v1, doc, error)); QCOMPARE(doc.toPlainText(), QStringLiteral("old"));
+    }
+    void replaceAllIsUndoable() {
+        TestWindow window; window.show(); auto edit = window.findChild<QTextEdit *>("wordEditor"); QVERIFY(edit);
+        edit->setPlainText(QStringLiteral("một hai một"));
+        bool ran = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto query = dialog->findChild<QLineEdit *>("findQuery");
+            auto replace = dialog->findChild<QLineEdit *>("replaceText");
+            auto all = dialog->findChild<QPushButton *>("replaceAll");
+            if (query && replace && all) { query->setText(QStringLiteral("một")); replace->setText(QStringLiteral("một mới")); all->click(); ran = true; }
+            dialog->accept();
+        });
+        auto find = window.findChild<QAction *>("wordFind"); QVERIFY(find); find->trigger();
+        QVERIFY(ran); QCOMPARE(edit->toPlainText(), QStringLiteral("một mới hai một mới"));
+        edit->undo(); QCOMPARE(edit->toPlainText(), QStringLiteral("một hai một"));
     }
     void editorActionsAndSave() {
         TestWindow window; auto edit = window.findChild<QTextEdit *>("wordEditor"); QVERIFY(edit);

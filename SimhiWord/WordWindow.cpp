@@ -136,12 +136,12 @@ WordWindow::WordWindow(RecentCallback recent)
     connect(editor_, &QTextEdit::textChanged, this, [this, updateCount] { markChanged(); updateCount(); }); updateCount();
 }
 void WordWindow::showFindReplace() {
-    QDialog dialog(this); dialog.setWindowTitle(tr("Tìm và thay thế"));
+    QDialog dialog(this); dialog.setObjectName("findReplaceDialog"); dialog.setWindowTitle(tr("Tìm và thay thế"));
     auto layout = new QVBoxLayout(&dialog); auto form = new QFormLayout;
-    auto query = new QLineEdit(&dialog); query->setObjectName("findQuery"); auto replacement = new QLineEdit(&dialog);
+    auto query = new QLineEdit(&dialog); query->setObjectName("findQuery"); auto replacement = new QLineEdit(&dialog); replacement->setObjectName("replaceText");
     form->addRow(tr("Tìm:"), query); form->addRow(tr("Thay bằng:"), replacement); layout->addLayout(form);
     auto message = new QLabel(&dialog); layout->addWidget(message);
-    auto buttons = new QHBoxLayout; auto next = new QPushButton(tr("Tìm tiếp"), &dialog); auto replace = new QPushButton(tr("Thay"), &dialog); auto all = new QPushButton(tr("Thay tất cả"), &dialog); auto close = new QPushButton(tr("Đóng"), &dialog);
+    auto buttons = new QHBoxLayout; auto next = new QPushButton(tr("Tìm tiếp"), &dialog); auto replace = new QPushButton(tr("Thay"), &dialog); auto all = new QPushButton(tr("Thay tất cả"), &dialog); all->setObjectName("replaceAll"); auto close = new QPushButton(tr("Đóng"), &dialog);
     buttons->addWidget(next); buttons->addWidget(replace); buttons->addWidget(all); buttons->addWidget(close); layout->addLayout(buttons);
     const auto findNext = [this, query, message] {
         const QString text = query->text(); if (text.isEmpty()) { message->setText(tr("Nhập nội dung cần tìm.")); return; }
