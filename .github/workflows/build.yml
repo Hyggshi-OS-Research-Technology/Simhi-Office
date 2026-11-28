@@ -11,9 +11,19 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
-        run: cmake --build build
+        run: |
+          if ! cmake --build build > build.log 2>&1; then
+            tail -n 40 build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          cat build.log
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          if ! ctest --test-dir build --output-on-failure > test.log 2>&1; then
+            tail -n 40 test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          cat test.log
       - name: Package
         run: cmake --build build --target package
       - name: Upload Debian package
