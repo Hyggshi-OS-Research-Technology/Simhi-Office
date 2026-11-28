@@ -1,1 +1,48 @@
-# Simhi-Office
+# Simhi Office
+
+Simhi Office là nền tảng bộ ứng dụng văn phòng desktop **offline-first**, viết bằng C++23 và Qt 6, ưu tiên Debian/Linux. Không yêu cầu tài khoản hoặc Internet khi sử dụng. Repository sử dụng giấy phép MIT.
+
+## Trạng thái: MVP nền tảng 0.1
+
+Đây **chưa phải** bộ Office hoàn chỉnh và chưa tương thích Microsoft Office. Các ứng dụng hiện có:
+
+- **Office Hub:** tạo tài liệu, mở tệp, tối đa 10 tài liệu gần đây (đường dẫn lưu bằng `QSettings` trên máy).
+- **Simhi Word:** soạn thảo, đậm/nghiêng/gạch chân; mở/lưu TXT UTF-8, lưu văn bản có định dạng vào `.simhiword` (JSON chứa HTML của Qt), xuất PDF. Lưu TXT sẽ mất định dạng và có cảnh báo.
+- **Simhi Excel:** chỉnh sửa ô và mở/lưu CSV UTF-8, hỗ trợ dấu phẩy, dấu ngoặc kép và xuống dòng trong trường. Dữ liệu ô là văn bản thuần, **không tính công thức**. Lưới mới có 100 hàng × 26 cột; tệp nhập được giới hạn 1.000 hàng × 256 cột. CSV không lưu định dạng.
+- **Simhi PowerPoint:** phác thảo nhiều trang chiếu dạng văn bản, thêm/xóa trang và lưu `.simhislides` (JSON). Chưa có bố cục, trình chiếu hoặc đối tượng đồ họa.
+- Hỏi trước khi đóng/mở đè lên tài liệu có thay đổi; ghi tệp bằng `QSaveFile` để tránh thay thế tệp khi ghi thất bại.
+
+**Chưa hỗ trợ DOCX, XLSX, PPTX, ODF, SQLite, ảnh/bảng, biểu đồ, animation, autosave hoặc recovery.** Không đổi đuôi các tệp nội bộ thành định dạng Office. Tương thích OOXML và bảo toàn nội dung khi mở/lưu là mục tiêu quan trọng, nhưng cần engine, bộ kiểm thử và các quyết định thư viện riêng trước khi có thể tuyên bố hỗ trợ.
+
+## Build trên Debian 12+
+
+Cần compiler hỗ trợ C++23, CMake ≥ 3.21, Ninja, Qt ≥ 6.4 (Core, Gui, Widgets, PrintSupport và Test). Ví dụ:
+
+```sh
+sudo apt update
+sudo apt install build-essential cmake ninja-build qt6-base-dev
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/simhi-office
+```
+
+Tắt test nếu không cần Qt Test: `-DBUILD_TESTING=OFF`. Xây gói DEB trên Debian với `cmake --build build --target package`; CPack dùng `dpkg-shlibdeps` để xác định phụ thuộc runtime. Cài gói tạo ra bằng `sudo apt install ./build/simhi-office-*.deb`. Cần kiểm thử gói trên hệ đích trước khi phát hành.
+
+## Cấu trúc
+
+- `Core/`: CSV và file I/O dùng chung.
+- `Shared/`: chức năng cửa sổ editor, vòng đời tài liệu và lưu an toàn.
+- `OfficeHub/`: launcher và tài liệu gần đây.
+- `SimhiWord/`, `SimhiExcel/`, `SimhiPowerPoint/`: các editor.
+- `Resources/`: desktop entry và biểu tượng.
+- `Tests/`: kiểm thử core; `CMakeLists.txt` cấu hình build, test và gói DEB.
+
+## Hướng phát triển
+
+1. Hoàn thiện mô hình tài liệu chung, SQLite cho metadata và kiểm thử xử lý tệp lỗi.
+2. Tích hợp thư viện ZIP/XML và xây các bộ đọc/ghi OOXML với test tương thích và round-trip; không tuyên bố bảo toàn bố cục, font, công thức, biểu đồ hay hiệu ứng khi chưa kiểm chứng.
+3. Mở rộng Word (bảng/ảnh), spreadsheet (công thức/charts), presentation (layout/objects), rồi đến ODF.
+4. Thêm autosave/recovery, templates, settings/theme và kiểm thử đóng gói Debian. Cloud/AI là tùy chọn, không phụ thuộc vào mạng.
+
+Định dạng nội bộ version 1 là thử nghiệm, chưa đảm bảo ổn định lâu dài. Hãy giữ bản sao lưu tài liệu quan trọng.

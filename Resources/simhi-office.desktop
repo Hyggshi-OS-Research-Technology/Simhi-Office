@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Simhi Office
+Comment=Offline desktop office suite
+Comment[vi]=Bộ ứng dụng văn phòng ngoại tuyến
+Exec=simhi-office
+Icon=simhi-office
+Terminal=false
+Categories=Office;
