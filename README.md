@@ -29,6 +29,17 @@ ctest --test-dir build --output-on-failure
 
 Tắt test nếu không cần Qt Test: `-DBUILD_TESTING=OFF`. Xây gói DEB trên Debian với `cmake --build build --target package`; CPack dùng `dpkg-shlibdeps` để xác định phụ thuộc runtime. Cài gói tạo ra bằng `sudo apt install ./build/simhi-office-*.deb`. Workflow GitHub Actions cũng build và kiểm thử trong container Debian 12, rồi tải gói DEB lên mục artifacts của lượt chạy. Cần kiểm thử gói trên hệ đích trước khi phát hành.
 
+## AppImage (Linux x86_64)
+
+GitHub Actions build AppImage trong container Debian 12 và tải lên artifact `simhi-office-appimage-x86_64`. Tải và giải nén artifact, sau đó chạy:
+
+```sh
+chmod +x Simhi-Office-x86_64.AppImage
+./Simhi-Office-x86_64.AppImage
+```
+
+Bản này nhắm đến hệ Linux x86_64 có glibc từ Debian 12 trở lên, không đảm bảo chạy trên các bản phân phối cũ hơn. Một số hệ thống cần cài FUSE 2 để chạy AppImage; nếu không có FUSE, có thể chạy với `./Simhi-Office-x86_64.AppImage --appimage-extract-and-run`. Gói được tạo bằng linuxdeploy và plugin Qt tải từ GitHub, không cần mạng khi dùng ứng dụng.
+
 ## Cấu trúc
 
 - `Core/`: CSV và file I/O dùng chung.

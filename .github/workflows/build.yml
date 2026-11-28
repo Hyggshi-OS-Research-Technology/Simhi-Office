@@ -6,7 +6,7 @@ jobs:
     container: debian:12
     steps:
       - name: Install dependencies
-        run: apt-get update && apt-get install -y git ca-certificates build-essential cmake ninja-build qt6-base-dev dpkg-dev file
+        run: apt-get update && apt-get install -y git ca-certificates build-essential cmake ninja-build qt6-base-dev dpkg-dev file curl
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -21,4 +21,39 @@ jobs:
         with:
           name: simhi-office-debian12-amd64
           path: build/*.deb
+          if-no-files-found: error
+      - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          QMAKE: /usr/bin/qmake6
+          EXTRA_PLATFORM_PLUGINS: libqoffscreen.so
+        run: |
+          curl -fsSL -o linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -fsSL -o linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy*.AppImage
+          DESTDIR="$PWD/AppDir" cmake --install build --prefix /usr
+          export OUTPUT="$PWD/build/Simhi-Office-x86_64.AppImage"
+          if ! ./linuxdeploy-x86_64.AppImage --appdir AppDir --desktop-file Resources/simhi-office.desktop --icon-file Resources/simhi-office.svg --plugin qt --output appimage > appimage-build.log 2>&1; then
+            tail -n 40 appimage-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          tail -n 40 appimage-build.log
+      - name: Smoke test AppImage
+        run: |
+          cd build
+          chmod +x Simhi-Office-x86_64.AppImage
+          ./Simhi-Office-x86_64.AppImage --appimage-extract > /dev/null
+          set +e
+          QT_QPA_PLATFORM=offscreen timeout 8s ./squashfs-root/AppRun
+          result=$?
+          set -e
+          if [ "$result" -ne 124 ]; then
+            echo "::error::AppImage exited unexpectedly (status $result)"
+            exit 1
+          fi
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: simhi-office-appimage-x86_64
+          path: build/Simhi-Office-x86_64.AppImage
           if-no-files-found: error
