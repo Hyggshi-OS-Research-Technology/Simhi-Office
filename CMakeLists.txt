@@ -4,14 +4,15 @@ project(SimhiOffice VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets PrintSupport)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets PrintSupport Sql)
+find_package(ZLIB REQUIRED)
 
-add_library(simhi_core Core/FileIO.cpp Core/Csv.cpp)
+add_library(simhi_core Core/FileIO.cpp Core/Csv.cpp Core/Zip.cpp)
 target_include_directories(simhi_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(simhi_core PUBLIC Qt6::Core)
+target_link_libraries(simhi_core PUBLIC Qt6::Core ZLIB::ZLIB)
 
-add_library(simhi_word Shared/EditorWindow.cpp SimhiWord/WordWindow.cpp SimhiWord/WordDocument.cpp)
-target_link_libraries(simhi_word PUBLIC simhi_core Qt6::Widgets Qt6::PrintSupport)
+add_library(simhi_word Shared/EditorWindow.cpp SimhiWord/WordWindow.cpp SimhiWord/WordFeatures.cpp SimhiWord/WordDocument.cpp SimhiWord/WordTools.cpp SimhiWord/WordDocx.cpp SimhiWord/WordAutoSave.cpp SimhiWord/WordSpellCheck.cpp SimhiWord/WordRuler.cpp SimhiWord/WordIcons.cpp)
+target_link_libraries(simhi_word PUBLIC simhi_core Qt6::Widgets Qt6::PrintSupport Qt6::Sql)
 
 add_executable(simhi-office
     OfficeHub/main.cpp OfficeHub/Hub.cpp

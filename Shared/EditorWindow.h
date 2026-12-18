@@ -14,10 +14,15 @@ protected:
     virtual bool saveDocument(const QString &path, QString &error) = 0;
     virtual bool supportsPath(const QString &path) const = 0;
     bool save();
+    bool confirmDiscard();
+    // Detach from the current file (e.g. after applying a template): next save asks for a name.
+    void resetToUntitled();
+    bool isDirty() const { return dirty_; }
+    const QString &currentPath() const { return path_; }
+    virtual void onDocumentSaved() {}
 private:
     bool saveAs();
     bool saveTo(const QString &path);
-    bool confirmDiscard();
     void refreshTitle();
     QString name_, filter_, suffix_, path_;
     bool dirty_ = false;

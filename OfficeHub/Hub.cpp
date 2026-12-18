@@ -35,7 +35,7 @@ Hub::Hub() : recent_(new QListWidget(this)) {
     auto foot = new QLabel(tr("Ngoại tuyến  ·  Không cần tài khoản  ·  Phiên bản nền tảng 0.1")); foot->setObjectName("foot"); layout->addWidget(foot);
     setCentralWidget(root);
     connect(open, &QPushButton::clicked, this, [this] {
-        const auto path = QFileDialog::getOpenFileName(this, tr("Mở tài liệu"), {}, tr("Tệp được hỗ trợ (*.simhiword *.txt *.csv *.simhislides)"));
+        const auto path = QFileDialog::getOpenFileName(this, tr("Mở tài liệu"), {}, tr("Tệp được hỗ trợ (*.simhiword *.txt *.md *.html *.htm *.csv *.simhislides)"));
         if (!path.isEmpty()) launch({}, path);
     });
     connect(recent_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) { launch({}, item->data(Qt::UserRole).toString()); });
@@ -45,7 +45,7 @@ void Hub::launch(const QString &kind, const QString &path) {
     QString type = kind;
     if (!path.isEmpty()) {
         const auto ext = QFileInfo(path).suffix().toLower();
-        if (ext == QStringLiteral("txt") || ext == QStringLiteral("simhiword")) type = QStringLiteral("word");
+        if (ext == QStringLiteral("txt") || ext == QStringLiteral("simhiword") || ext == QStringLiteral("md") || ext == QStringLiteral("markdown") || ext == QStringLiteral("html") || ext == QStringLiteral("htm")) type = QStringLiteral("word");
         else if (ext == QStringLiteral("csv")) type = QStringLiteral("sheet");
         else if (ext == QStringLiteral("simhislides")) type = QStringLiteral("slides");
         else { QMessageBox::warning(this, tr("Không hỗ trợ"), tr("Định dạng này chưa được hỗ trợ.")); return; }

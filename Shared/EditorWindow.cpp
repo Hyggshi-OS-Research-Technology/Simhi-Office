@@ -30,6 +30,7 @@ EditorWindow::EditorWindow(const QString &name, const QString &filter, const QSt
     statusBar()->showMessage(tr("Làm việc ngoại tuyến"));
     refreshTitle();
 }
+void EditorWindow::resetToUntitled() { path_.clear(); dirty_ = false; refreshTitle(); }
 void EditorWindow::markChanged() { dirty_ = true; refreshTitle(); }
 void EditorWindow::refreshTitle() {
     setWindowTitle(QStringLiteral("%1%2 — %3").arg(path_.isEmpty() ? tr("Chưa đặt tên") : QFileInfo(path_).fileName(), dirty_ ? QStringLiteral(" *") : QString(), name_));
@@ -59,8 +60,8 @@ bool EditorWindow::saveAs() {
     return saveTo(dialog.selectedFiles().first());
 }
 bool EditorWindow::saveTo(const QString &path) {
-    if (!supportsPath(path)) { QMessageBox::warning(this, tr("Định dạng không hỗ trợ"), tr("Hãy chọn phần mở rộng được hỗ trợ. Không thể lưu DOCX, XLSX hoặc PPTX trong phiên bản này.")); return false; }
+    if (!supportsPath(path)) { QMessageBox::warning(this, tr("Định dạng không hỗ trợ"), tr("Hãy chọn phần mở rộng được hỗ trợ.")); return false; }
     QString error;
     if (!saveDocument(path, error)) { if (!error.isEmpty()) QMessageBox::critical(this, tr("Không thể lưu tệp"), error); return false; }
-    path_ = path; dirty_ = false; refreshTitle(); recent_(path); statusBar()->showMessage(tr("Đã lưu tài liệu"), 3000); return true;
+    path_ = path; dirty_ = false; refreshTitle(); recent_(path); onDocumentSaved(); statusBar()->showMessage(tr("Đã lưu tài liệu"), 3000); return true;
 }

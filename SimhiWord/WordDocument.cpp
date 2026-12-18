@@ -13,37 +13,25 @@
 
 namespace Simhi::Word {
 namespace {
-constexpr qsizetype maxImageBytes = 20 * 1024 * 1024;
 constexpr qsizetype maxDocumentBytes = 100 * 1024 * 1024;
-QSet<QString> imageNames(const QTextDocument &doc) {
-    QSet<QString> names;
-    for (QTextBlock block = doc.begin(); block.isValid(); block = block.next()) {
-        for (auto it = block.begin(); !it.atEnd(); ++it) {
-            const auto fragment = it.fragment();
-            if (fragment.isValid() && fragment.charFormat().isImageFormat()) names.insert(fragment.charFormat().toImageFormat().name());
-        }
-    }
-    return names;
 }
-}
-bool encode(const QTextDocument &doc, QByteArray &data, QString &error) {
+bool encode(const QTextDocument &doc, QByteArray &data, QString &error) { return encode(doc, DocumentSettings{}, data, error); }
+bool encode(const QTextDocument &doc, const DocumentSettings &settings, QByteArray &data, QString &error) {
     error.clear(); QJsonObject images;
     for (const auto &name : imageNames(doc)) {
-        const QVariant resource = const_cast<QTextDocument &>(doc).resource(QTextDocument::ImageResource, QUrl(name));
-        QImage image = qvariant_cast<QImage>(resource);
-        if (image.isNull() && resource.canConvert<QPixmap>()) image = qvariant_cast<QPixmap>(resource).toImage();
-        if (image.isNull() && resource.canConvert<QByteArray>()) image.loadFromData(resource.toByteArray());
+        const QImage image = resourceImage(doc, name);
         if (image.isNull()) { error = QStringLiteral("Không thể lưu ảnh '%1': dữ liệu ảnh không có sẵn.").arg(name); return false; }
-        QByteArray png; QBuffer buffer(&png); buffer.open(QIODevice::WriteOnly);
-        if (!image.save(&buffer, "PNG") || png.size() > maxImageBytes) { error = QStringLiteral("Ảnh quá lớn hoặc không thể mã hóa."); return false; }
+        QByteArray png;
+        if (!encodeImagePng(image, png)) { error = QStringLiteral("Ảnh quá lớn hoặc không thể mã hóa."); return false; }
         images.insert(name, QString::fromLatin1(png.toBase64()));
     }
-    const QJsonObject obj{{"format", "simhi-word"}, {"version", 2}, {"html", doc.toHtml()}, {"images", images}};
+    const QJsonObject obj{{"format", "simhi-word"}, {"version", 2}, {"html", doc.toHtml()}, {"images", images}, {"page", settings.toJson()}};
     const QByteArray result = QJsonDocument(obj).toJson();
     if (result.size() > maxDocumentBytes) { error = QStringLiteral("Tài liệu vượt giới hạn 100 MB."); return false; }
     data = result; return true;
 }
-bool decode(const QByteArray &data, QTextDocument &document, QString &error) {
+bool decode(const QByteArray &data, QTextDocument &document, QString &error) { DocumentSettings ignored; return decode(data, document, ignored, error); }
+bool decode(const QByteArray &data, QTextDocument &document, DocumentSettings &settings, QString &error) {
     error.clear();
     if (data.size() > maxDocumentBytes) { error = QStringLiteral("Tài liệu vượt giới hạn 100 MB."); return false; }
     QJsonParseError parse; const auto json = QJsonDocument::fromJson(data, &parse); const auto obj = json.object();
@@ -68,6 +56,7 @@ bool decode(const QByteArray &data, QTextDocument &document, QString &error) {
     document.setHtml(obj.value("html").toString());
     for (auto it = images.begin(); it != images.end(); ++it) document.addResource(QTextDocument::ImageResource, QUrl(it.key()), it.value());
     document.markContentsDirty(0, document.characterCount());
+    settings = DocumentSettings::fromJson(obj.value("page").toObject());
     return true;
 }
 }

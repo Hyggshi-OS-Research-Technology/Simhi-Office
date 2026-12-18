@@ -1,7 +1,11 @@
 #include "SimhiWord/WordWindow.h"
+#include "SimhiWord/WordDocx.h"
 #include "SimhiWord/WordDocument.h"
+#include "SimhiWord/WordIcons.h"
+#include "SimhiWord/WordRuler.h"
 #include "Core/FileIO.h"
 #include <QAction>
+#include <QCloseEvent>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
@@ -10,21 +14,27 @@
 #include <QFileInfo>
 #include <QFontComboBox>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPrinter>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QStringDecoder>
+#include <QDockWidget>
 #include <QTabWidget>
+#include <QTimer>
+#include <QTreeWidget>
 #include <QTextBlockFormat>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -33,29 +43,63 @@
 #include <QTextList>
 #include <QTextTable>
 #include <QToolBar>
+#include <QToolButton>
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
 
 WordWindow::WordWindow(RecentCallback recent)
-    : EditorWindow(tr("Simhi Word"), tr("Tài liệu Simhi (*.simhiword);;Văn bản (*.txt)"), QStringLiteral("simhiword"), std::move(recent)), editor_(new QTextEdit(this)) {
+    : EditorWindow(tr("Simhi Word"), tr("Tài liệu Word (*.docx);;Tài liệu Simhi (*.simhiword);;Văn bản (*.txt);;Markdown (*.md);;HTML (*.html *.htm)"), QStringLiteral("docx"), std::move(recent)),
+      editor_(new QTextEdit(this)),
+      sessionId_(QUuid::createUuid().toString(QUuid::WithoutBraces)),
+      autoSave_(std::make_unique<Simhi::Word::AutoSaveManager>()),
+      spellHighlighter_(new Simhi::Word::SpellHighlighter(editor_->document(), &spellChecker_)) {
     auto container = new QWidget(this); auto layout = new QVBoxLayout(container);
     layout->setContentsMargins(0, 0, 0, 0); layout->setSpacing(0);
     auto tabs = new QTabWidget(container); tabs->setObjectName("wordRibbon");
-    auto home = new QToolBar(tr("Trang đầu")); home->setMovable(false);
-    auto insert = new QToolBar(tr("Chèn")); insert->setMovable(false);
-    auto review = new QToolBar(tr("Xem lại")); review->setMovable(false);
-    tabs->addTab(home, tr("Trang đầu")); tabs->addTab(insert, tr("Chèn")); tabs->addTab(review, tr("Xem lại"));
+    ribbon_ = tabs;
+    const auto makeBar = [tabs](const QString &name) {
+        auto bar = new QToolBar(name);
+        bar->setMovable(false);
+        bar->setIconSize(QSize(20, 20));
+        bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        tabs->addTab(bar, name);
+        return bar;
+    };
+    auto home = makeBar(tr("Trang đầu")); auto insert = makeBar(tr("Chèn")); auto layoutBar = makeBar(tr("Bố cục")); auto references = makeBar(tr("Tham chiếu"));
+    auto mailings = makeBar(tr("Thư tín")); auto review = makeBar(tr("Xem lại")); auto view = makeBar(tr("Xem"));
     layout->addWidget(tabs);
-    editor_->setObjectName("wordEditor"); editor_->setAcceptRichText(true);
+
+    // Microsoft Word-style centered paper canvas + horizontal ruler
+    canvas_ = new QWidget(container);
+    canvas_->setObjectName("wordCanvas");
+    auto canvasLayout = new QVBoxLayout(canvas_);
+    canvasLayout->setContentsMargins(24, 8, 24, 16);
+    canvasLayout->setSpacing(6);
+    canvasLayout->setAlignment(Qt::AlignHCenter);
+
+    ruler_ = new WordRuler(Qt::Horizontal, canvas_);
+    ruler_->setObjectName("wordRuler");
+    canvasLayout->addWidget(ruler_, 0, Qt::AlignHCenter);
+
+    pageSheet_ = new QFrame(canvas_);
+    pageSheet_->setObjectName("wordPageSheet");
+    auto sheetLayout = new QVBoxLayout(pageSheet_);
+    sheetLayout->setContentsMargins(18, 18, 18, 18);
+    sheetLayout->setSpacing(0);
+
+    editor_->setParent(pageSheet_);
+    editor_->setObjectName("wordEditor");
+    editor_->setFrameShape(QFrame::NoFrame);
+    editor_->setAcceptRichText(true);
     editor_->setPlaceholderText(tr("Bắt đầu viết tài liệu của bạn…"));
     editor_->setFont(QFont(QStringLiteral("Sans Serif"), 12));
-    layout->addWidget(editor_, 1); setCentralWidget(container);
-    auto makeAction = [this](QToolBar *bar, const QString &text, const QString &id, const QKeySequence &shortcut = {}) {
-        auto action = bar->addAction(text); action->setObjectName(id);
-        if (!shortcut.isEmpty()) { action->setShortcut(shortcut); action->setShortcutContext(Qt::WindowShortcut); addAction(action); }
-        return action;
-    };
+    sheetLayout->addWidget(editor_, 1);
+
+    canvasLayout->addWidget(pageSheet_, 1);
+    layout->addWidget(canvas_, 1);
+    setCentralWidget(container);
+    auto makeAction = [this](QToolBar *bar, const QString &text, const QString &id, const QKeySequence &shortcut = {}) { return addTool(bar, text, id, shortcut); };
     auto undo = makeAction(home, tr("Hoàn tác"), "wordUndo", QKeySequence::Undo);
     auto redo = makeAction(home, tr("Làm lại"), "wordRedo", QKeySequence::Redo);
     connect(undo, &QAction::triggered, editor_, &QTextEdit::undo); connect(redo, &QAction::triggered, editor_, &QTextEdit::redo);
@@ -88,12 +132,9 @@ WordWindow::WordWindow(RecentCallback recent)
     auto bullets = makeAction(home, tr("• Danh sách"), "wordBullets"); auto numbered = makeAction(home, tr("1. Danh sách"), "wordNumbered");
     connect(bullets, &QAction::triggered, this, [this] { editor_->textCursor().createList(QTextListFormat::ListDisc); editor_->setFocus(); });
     connect(numbered, &QAction::triggered, this, [this] { editor_->textCursor().createList(QTextListFormat::ListDecimal); editor_->setFocus(); });
-    auto styles = new QComboBox(home); styles->setToolTip(tr("Kiểu đoạn")); styles->addItems({tr("Văn bản thường"), tr("Tiêu đề 1"), tr("Tiêu đề 2"), tr("Tiêu đề 3")}); home->addWidget(styles);
-    connect(styles, &QComboBox::activated, this, [this](int index) {
-        auto cursor = editor_->textCursor(); cursor.beginEditBlock(); QTextBlockFormat block; block.setHeadingLevel(index); cursor.mergeBlockFormat(block);
-        QTextCharFormat format; format.setFontWeight(index ? QFont::Bold : QFont::Normal); format.setFontPointSize(index == 1 ? 22 : index == 2 ? 18 : index == 3 ? 15 : 12);
-        cursor.select(QTextCursor::BlockUnderCursor); cursor.mergeCharFormat(format); cursor.endEditBlock(); editor_->setFocus();
-    });
+    styles_ = new QComboBox(home); styles_->setObjectName("wordStyles"); styles_->setToolTip(tr("Kiểu đoạn")); home->addWidget(styles_);
+    styles_->addItems({tr("Văn bản thường"), tr("Tiêu đề 1"), tr("Tiêu đề 2"), tr("Tiêu đề 3"), tr("Tựa đề"), tr("Phụ đề"), tr("Trích dẫn")});
+    connect(styles_, &QComboBox::activated, this, [this](int index) { applyStyleIndex(index); editor_->setFocus(); });
     auto table = makeAction(insert, tr("Bảng"), "wordInsertTable");
     connect(table, &QAction::triggered, this, [this] {
         bool ok = false; int rows = QInputDialog::getInt(this, tr("Chèn bảng"), tr("Số hàng:"), 3, 1, 50, 1, &ok); if (!ok) return;
@@ -120,64 +161,94 @@ WordWindow::WordWindow(RecentCallback recent)
     });
     auto find = makeAction(review, tr("Tìm và thay thế"), "wordFind", QKeySequence::Find);
     connect(find, &QAction::triggered, this, [this] { showFindReplace(); });
-    auto zoomIn = makeAction(review, tr("Phóng to"), "wordZoomIn", QKeySequence::ZoomIn); auto zoomOut = makeAction(review, tr("Thu nhỏ"), "wordZoomOut", QKeySequence::ZoomOut);
-    connect(zoomIn, &QAction::triggered, this, [this] { editor_->zoomIn(1); }); connect(zoomOut, &QAction::triggered, this, [this] { editor_->zoomOut(1); });
-    auto pdf = makeAction(insert, tr("Xuất PDF"), "wordExportPdf");
-    connect(pdf, &QAction::triggered, this, [this] {
-        QFileDialog dialog(this, tr("Xuất PDF")); dialog.setAcceptMode(QFileDialog::AcceptSave); dialog.setNameFilter(tr("PDF (*.pdf)")); dialog.setDefaultSuffix(QStringLiteral("pdf"));
-        if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return;
-        const QString path = dialog.selectedFiles().first();
-        if (QFileInfo(path).suffix().compare(QStringLiteral("pdf"), Qt::CaseInsensitive) != 0) { QMessageBox::warning(this, tr("Xuất PDF"), tr("Hãy chọn phần mở rộng .pdf.")); return; }
-        QPrinter printer(QPrinter::HighResolution); printer.setOutputFormat(QPrinter::PdfFormat); printer.setOutputFileName(path); editor_->document()->print(&printer);
-        if (printer.printerState() == QPrinter::Error) QMessageBox::critical(this, tr("Xuất PDF"), tr("Không thể ghi tệp PDF."));
+    auto zoomIn = makeAction(view, tr("Phóng to"), "wordZoomIn", QKeySequence::ZoomIn); auto zoomOut = makeAction(view, tr("Thu nhỏ"), "wordZoomOut", QKeySequence::ZoomOut);
+    connect(zoomIn, &QAction::triggered, this, [this] { setZoomPercent(zoomPercent_ + 10); });
+    connect(zoomOut, &QAction::triggered, this, [this] { setZoomPercent(zoomPercent_ - 10); });
+
+    count_ = new QLabel(this); count_->setObjectName("wordCount"); statusBar()->addPermanentWidget(count_);
+    auto langBadge = new QLabel(tr("Tiếng Việt / EN"), this);
+    langBadge->setStyleSheet(QStringLiteral("color: #605e5c; padding: 0 8px;"));
+    statusBar()->addPermanentWidget(langBadge);
+
+    auto zoomOutBtn = new QToolButton(this); zoomOutBtn->setText(QStringLiteral("−")); zoomOutBtn->setAutoRaise(true);
+    zoomSlider_ = new QSlider(Qt::Horizontal, this); zoomSlider_->setRange(50, 200); zoomSlider_->setValue(100); zoomSlider_->setFixedWidth(100);
+    auto zoomInBtn = new QToolButton(this); zoomInBtn->setText(QStringLiteral("+")); zoomInBtn->setAutoRaise(true);
+    zoomLabel_ = new QLabel(QStringLiteral("100%"), this); zoomLabel_->setMinimumWidth(40); zoomLabel_->setAlignment(Qt::AlignCenter);
+    connect(zoomOutBtn, &QToolButton::clicked, this, [this] { setZoomPercent(zoomPercent_ - 10); });
+    connect(zoomInBtn, &QToolButton::clicked, this, [this] { setZoomPercent(zoomPercent_ + 10); });
+    connect(zoomSlider_, &QSlider::valueChanged, this, [this](int v) { setZoomPercent(v); });
+    statusBar()->addPermanentWidget(zoomOutBtn);
+    statusBar()->addPermanentWidget(zoomSlider_);
+    statusBar()->addPermanentWidget(zoomInBtn);
+    statusBar()->addPermanentWidget(zoomLabel_);
+    navTimer_ = new QTimer(this); navTimer_->setSingleShot(true); navTimer_->setInterval(250); connect(navTimer_, &QTimer::timeout, this, &WordWindow::refreshNavigation);
+    connect(editor_, &QTextEdit::textChanged, this, [this] { markChanged(); updateStatus(); if (navDock_ && navDock_->isVisible()) navTimer_->start(); });
+    connect(editor_, &QTextEdit::selectionChanged, this, [this] { updateStatus(false); applyPainter(); });
+    connect(editor_, &QTextEdit::cursorPositionChanged, this, [this] {
+        const int level = editor_->textCursor().blockFormat().headingLevel();
+        if (level >= 1 && level <= 3) styles_->setCurrentIndex(level); else if (styles_->currentIndex() >= 1 && styles_->currentIndex() <= 3) styles_->setCurrentIndex(0);
     });
-    auto count = new QLabel(this); count->setObjectName("wordCount"); statusBar()->addPermanentWidget(count);
-    auto updateCount = [this, count] { const QString text = editor_->toPlainText(); auto matches = QRegularExpression(QStringLiteral("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*"), QRegularExpression::UseUnicodePropertiesOption).globalMatch(text); int n = 0; while (matches.hasNext()) { matches.next(); ++n; } count->setText(tr("%1 từ · %2 ký tự").arg(n).arg(text.size())); };
-    connect(editor_, &QTextEdit::textChanged, this, [this, updateCount] { markChanged(); updateCount(); }); updateCount();
+    editor_->viewport()->installEventFilter(this);
+    autoSaveTimer_ = new QTimer(this); autoSaveTimer_->setInterval(30000);
+    connect(autoSaveTimer_, &QTimer::timeout, this, &WordWindow::triggerAutoSave);
+    autoSaveTimer_->start();
+    buildNavigation();
+    buildHomeTools(home); buildInsertTools(insert); buildLayoutTools(layoutBar); buildReferenceTools(references); buildMailTools(mailings); buildReviewTools(review); buildViewTools(view);
+    buildFileMenu();
+    applyOfficeTheme();
+    updatePageCanvas();
+    updateStatus();
 }
-void WordWindow::showFindReplace() {
-    QDialog dialog(this); dialog.setObjectName("findReplaceDialog"); dialog.setWindowTitle(tr("Tìm và thay thế"));
-    auto layout = new QVBoxLayout(&dialog); auto form = new QFormLayout;
-    auto query = new QLineEdit(&dialog); query->setObjectName("findQuery"); auto replacement = new QLineEdit(&dialog); replacement->setObjectName("replaceText");
-    form->addRow(tr("Tìm:"), query); form->addRow(tr("Thay bằng:"), replacement); layout->addLayout(form);
-    auto message = new QLabel(&dialog); layout->addWidget(message);
-    auto buttons = new QHBoxLayout; auto next = new QPushButton(tr("Tìm tiếp"), &dialog); auto replace = new QPushButton(tr("Thay"), &dialog); auto all = new QPushButton(tr("Thay tất cả"), &dialog); all->setObjectName("replaceAll"); auto close = new QPushButton(tr("Đóng"), &dialog);
-    buttons->addWidget(next); buttons->addWidget(replace); buttons->addWidget(all); buttons->addWidget(close); layout->addLayout(buttons);
-    const auto findNext = [this, query, message] {
-        const QString text = query->text(); if (text.isEmpty()) { message->setText(tr("Nhập nội dung cần tìm.")); return; }
-        if (!editor_->find(text)) { auto c = editor_->textCursor(); c.movePosition(QTextCursor::Start); editor_->setTextCursor(c); if (!editor_->find(text)) { message->setText(tr("Không tìm thấy.")); return; } }
-        message->setText(tr("Đã tìm thấy."));
-    };
-    connect(next, &QPushButton::clicked, &dialog, findNext);
-    connect(replace, &QPushButton::clicked, &dialog, [this, query, replacement, findNext] {
-        if (query->text().isEmpty()) { findNext(); return; }
-        auto cursor = editor_->textCursor(); if (cursor.hasSelection() && cursor.selectedText().compare(query->text(), Qt::CaseInsensitive) == 0) { cursor.insertText(replacement->text()); editor_->setTextCursor(cursor); } findNext();
-    });
-    connect(all, &QPushButton::clicked, &dialog, [this, query, replacement, message] {
-        const QString text = query->text(); if (text.isEmpty()) { message->setText(tr("Nhập nội dung cần tìm.")); return; }
-        QTextCursor transaction(editor_->document()); transaction.beginEditBlock(); QTextCursor position(editor_->document()); int count = 0;
-        while (true) { QTextCursor found = editor_->document()->find(text, position); if (found.isNull()) break; found.insertText(replacement->text()); position = found; ++count; }
-        transaction.endEditBlock(); message->setText(tr("Đã thay %1 kết quả.").arg(count));
-    });
-    connect(close, &QPushButton::clicked, &dialog, &QDialog::accept); dialog.exec();
+QAction *WordWindow::addTool(QToolBar *bar, const QString &text, const QString &id, const QKeySequence &shortcut) {
+    auto action = bar->addAction(text); action->setObjectName(id);
+    if (const QIcon icon = Simhi::Word::ribbonIcon(id); !icon.isNull()) {
+        action->setIcon(icon);
+    }
+    if (!shortcut.isEmpty()) { action->setShortcut(shortcut); action->setShortcutContext(Qt::WindowShortcut); addAction(action); }
+    return action;
 }
 bool WordWindow::supportsPath(const QString &path) const {
-    const auto ext = QFileInfo(path).suffix().toLower(); return ext == QStringLiteral("txt") || ext == QStringLiteral("simhiword");
+    static const QStringList extensions{QStringLiteral("docx"), QStringLiteral("txt"), QStringLiteral("simhiword"), QStringLiteral("md"), QStringLiteral("markdown"), QStringLiteral("html"), QStringLiteral("htm")};
+    return extensions.contains(QFileInfo(path).suffix().toLower());
 }
 bool WordWindow::loadDocument(const QString &path, QString &error) {
     QByteArray data; if (!Simhi::readFile(path, data, error)) return false;
-    if (QFileInfo(path).suffix().compare(QStringLiteral("txt"), Qt::CaseInsensitive) == 0) {
-        QStringDecoder decoder(QStringDecoder::Utf8); const QString text = decoder.decode(data);
-        if (decoder.hasError() || text.toUtf8() != (data.startsWith("\xef\xbb\xbf") ? data.mid(3) : data)) { error = tr("Tệp TXT phải sử dụng mã hóa UTF-8."); return false; }
-        editor_->setPlainText(text); return true;
+    const QString ext = QFileInfo(path).suffix().toLower();
+    if (ext == QStringLiteral("docx")) {
+        Simhi::Word::DocumentSettings loaded;
+        if (!Simhi::Word::importDocx(data, *editor_->document(), loaded, error)) return false;
+        settings_ = loaded; updatePageCanvas(); return true;
     }
-    return Simhi::Word::decode(data, *editor_->document(), error);
+    if (ext == QStringLiteral("simhiword")) {
+        Simhi::Word::DocumentSettings loaded;
+        if (!Simhi::Word::decode(data, *editor_->document(), loaded, error)) return false;
+        settings_ = loaded; updatePageCanvas(); return true;
+    }
+    QString text; if (!Simhi::Word::decodeUtf8(data, text, error)) return false;
+    if (ext == QStringLiteral("txt")) editor_->setPlainText(text);
+    else if (ext == QStringLiteral("md") || ext == QStringLiteral("markdown")) editor_->document()->setMarkdown(text);
+    else editor_->setHtml(text);
+    settings_ = {}; updatePageCanvas(); return true;
 }
 bool WordWindow::saveDocument(const QString &path, QString &error) {
-    QByteArray data;
-    if (QFileInfo(path).suffix().compare(QStringLiteral("txt"), Qt::CaseInsensitive) == 0) {
+    QByteArray data; const QString ext = QFileInfo(path).suffix().toLower();
+    if (ext == QStringLiteral("docx")) {
+        if (!Simhi::Word::exportDocx(*editor_->document(), settings_, data, error)) return false;
+    } else if (ext == QStringLiteral("txt")) {
         if (QMessageBox::warning(this, tr("Lưu văn bản thuần"), tr("TXT không lưu định dạng, bảng hoặc ảnh. Tiếp tục?"), QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Save) return false;
         data = editor_->toPlainText().toUtf8();
-    } else if (!Simhi::Word::encode(*editor_->document(), data, error)) return false;
+    } else if (ext == QStringLiteral("md") || ext == QStringLiteral("markdown")) {
+        if (!Simhi::Word::imageNames(*editor_->document()).isEmpty() && QMessageBox::warning(this, tr("Lưu Markdown"), tr("Markdown không nhúng ảnh và không lưu màu, cỡ chữ hay căn lề. Tiếp tục?"), QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Save) return false;
+        data = Simhi::Word::exportMarkdown(*editor_->document());
+    } else if (ext == QStringLiteral("html") || ext == QStringLiteral("htm")) {
+        if (!Simhi::Word::exportHtml(*editor_->document(), data, error)) return false;
+    } else if (!Simhi::Word::encode(*editor_->document(), settings_, data, error)) return false;
     return Simhi::writeFile(path, data, error);
+}
+void WordWindow::onDocumentSaved() {
+    if (autoSave_) autoSave_->removeDraft(sessionId_);
+}
+void WordWindow::closeEvent(QCloseEvent *event) {
+    EditorWindow::closeEvent(event);
+    if (event->isAccepted() && autoSave_) autoSave_->removeDraft(sessionId_);
 }
