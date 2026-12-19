@@ -799,10 +799,10 @@ void WordWindow::applyOfficeTheme() {
     QHash<QString, QString> t{
         {"title", "#2b579a"}, {"pane", "#f3f3f3"}, {"line", "#d6d6d6"}, {"text", "#262626"}, {"muted", "#5b5b5b"}, {"hover", "#e1e1e1"}, {"hoverLine", "#c6c6c6"},
         {"checked", "#c5d9f1"}, {"checkedLine", "#7eaee6"}, {"accent", "#2b579a"}, {"field", "#ffffff"}, {"fieldLine", "#c6c6c6"},
-        {"desk", darkMode_ ? "#14171c" : "#e6e6e6"}, {"page", darkMode_ ? "#1f2328" : "#ffffff"}, {"pageLine", darkMode_ ? "#30363d" : "#c8c6c4"}, {"status", "#2b579a"}};
+        {"desk", darkMode_ ? "#14171c" : "#e6e6e6"}, {"page", darkMode_ ? "#1f2328" : "#ffffff"}, {"pageLine", darkMode_ ? "#30363d" : "#c8c6c4"}, {"status", "#2b579a"}, {"pageText", darkMode_ ? "#e6e6e6" : "#1f1f1f"}};
     QString css = QStringLiteral(R"(
 QWidget#wordTitleBar { background: @title@; }
-QLabel#wordTitleText { color: #ffffff; font-size: 12px; }
+QLabel#wordTitleText { color: #ffffff; font-size: 12px; background: transparent; border: none; padding: 0 8px; }
 QFrame#wordQat { background: #ffffff; border-radius: 3px; }
 QToolButton#qatButton { border: 1px solid transparent; border-radius: 2px; padding: 2px 4px; background: transparent; }
 QToolButton#qatButton:hover { background: #dce9f7; border-color: #9fc1e8; }
@@ -842,7 +842,7 @@ QMenu::separator { height: 1px; background: #d6d6d6; margin: 3px 6px; }
 QWidget#wordRulerBar { background: @desk@; }
 QScrollArea#wordScroll, QWidget#wordCanvas, #wordScroll QWidget#qt_scrollarea_viewport { background: @desk@; }
 QFrame#wordPageSheet { background: @desk@; border: none; }
-QTextEdit#wordEditor { background: @page@; }
+QTextEdit#wordEditor { background: @page@; color: @pageText@; selection-background-color: #3b6ea5; selection-color: #ffffff; }
 QScrollBar:vertical { background: @desk@; width: 15px; margin: 0; }
 QScrollBar::handle:vertical { background: #b0b0b0; min-height: 36px; margin: 2px 3px; border-radius: 2px; }
 QScrollBar::handle:vertical:hover { background: #8c8c8c; }
@@ -861,8 +861,11 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
         "QToolButton#statusViewButton { color: #ffffff; border: none; padding: 0 6px; font-size: 15px; background: transparent; }"
         "QToolButton#statusViewButton:hover { background: rgba(255,255,255,50); }"
         "QToolButton#statusViewButton:checked { background: rgba(255,255,255,80); }"
-        "QSlider::groove:horizontal { height: 2px; background: rgba(255,255,255,150); }"
-        "QSlider::handle:horizontal { width: 6px; background: #ffffff; margin: -7px 0; border-radius: 1px; }").arg(t.value("status")));
+        "QSlider#wordZoomSlider { background: transparent; border: none; min-height: 18px; }"
+        "QSlider::groove:horizontal { height: 2px; background: rgba(255,255,255,150); border: none; }"
+        "QSlider::sub-page:horizontal { height: 2px; background: #ffffff; }"
+        "QSlider::add-page:horizontal { height: 2px; background: rgba(255,255,255,110); }"
+        "QSlider::handle:horizontal { width: 6px; height: 14px; background: #ffffff; margin: -6px 0; border-radius: 1px; }").arg(t.value("status")));
 }
 
 void WordWindow::updatePageCanvas() {

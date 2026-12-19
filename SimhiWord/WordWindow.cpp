@@ -151,7 +151,12 @@ void WordWindow::buildTitleBar() {
     }
     row->addWidget(qat);
     row->addStretch(1);
-    titleLabel_ = new QLabel(titleBar_); titleLabel_->setObjectName("wordTitleText"); titleLabel_->setAlignment(Qt::AlignCenter); row->addWidget(titleLabel_);
+    titleLabel_ = new QLabel(titleBar_); titleLabel_->setObjectName("wordTitleText"); titleLabel_->setAlignment(Qt::AlignCenter);
+    // Some platform themes paint QLabel with the window colour; make the title unconditionally white on the blue bar.
+    titleLabel_->setAutoFillBackground(false); titleLabel_->setAttribute(Qt::WA_TranslucentBackground);
+    { QPalette pal = titleLabel_->palette(); pal.setColor(QPalette::WindowText, Qt::white); pal.setColor(QPalette::Window, Qt::transparent); pal.setColor(QPalette::Base, Qt::transparent); titleLabel_->setPalette(pal); }
+    titleLabel_->setStyleSheet(QStringLiteral("QLabel#wordTitleText { color: #ffffff; background: transparent; border: none; font-size: 12px; padding: 0 8px; }"));
+    row->addWidget(titleLabel_);
     row->addStretch(1);
 }
 void WordWindow::buildRibbonTabs() {
