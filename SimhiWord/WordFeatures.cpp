@@ -802,7 +802,7 @@ void WordWindow::applyOfficeTheme() {
         {"desk", darkMode_ ? "#14171c" : "#e6e6e6"}, {"page", darkMode_ ? "#1f2328" : "#ffffff"}, {"pageLine", darkMode_ ? "#30363d" : "#c8c6c4"}, {"status", "#2b579a"}};
     QString css = QStringLiteral(R"(
 QWidget#wordTitleBar { background: @title@; }
-QLabel#wordTitleText { color: #ffffff; font-size: 12px; }
+QLabel#wordTitleText { color: #ffffff; font-size: 12px; background: transparent; border: none; padding: 0 8px; }
 QFrame#wordQat { background: #ffffff; border-radius: 3px; }
 QToolButton#qatButton { border: 1px solid transparent; border-radius: 2px; padding: 2px 4px; background: transparent; }
 QToolButton#qatButton:hover { background: #dce9f7; border-color: #9fc1e8; }
@@ -861,8 +861,11 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
         "QToolButton#statusViewButton { color: #ffffff; border: none; padding: 0 6px; font-size: 15px; background: transparent; }"
         "QToolButton#statusViewButton:hover { background: rgba(255,255,255,50); }"
         "QToolButton#statusViewButton:checked { background: rgba(255,255,255,80); }"
-        "QSlider::groove:horizontal { height: 2px; background: rgba(255,255,255,150); }"
-        "QSlider::handle:horizontal { width: 6px; background: #ffffff; margin: -7px 0; border-radius: 1px; }").arg(t.value("status")));
+        "QSlider#wordZoomSlider { background: transparent; border: none; min-height: 18px; }"
+        "QSlider::groove:horizontal { height: 2px; background: rgba(255,255,255,150); border: none; }"
+        "QSlider::sub-page:horizontal { height: 2px; background: #ffffff; }"
+        "QSlider::add-page:horizontal { height: 2px; background: rgba(255,255,255,110); }"
+        "QSlider::handle:horizontal { width: 6px; height: 14px; background: #ffffff; margin: -6px 0; border-radius: 1px; }").arg(t.value("status")));
 }
 
 void WordWindow::updatePageCanvas() {
