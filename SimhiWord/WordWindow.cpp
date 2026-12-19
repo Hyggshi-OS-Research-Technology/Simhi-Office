@@ -113,11 +113,11 @@ WordWindow::WordWindow(RecentCallback recent)
     navTimer_ = new QTimer(this); navTimer_->setSingleShot(true); navTimer_->setInterval(250); connect(navTimer_, &QTimer::timeout, this, &WordWindow::refreshNavigation);
     pageTimer_ = new QTimer(this); pageTimer_->setSingleShot(true); pageTimer_->setInterval(400); connect(pageTimer_, &QTimer::timeout, this, &WordWindow::updatePageIndicator);
     connect(editor_, &QTextEdit::textChanged, this, [this] { markChanged(); updateStatus(); pageTimer_->start(); if (navDock_ && navDock_->isVisible()) navTimer_->start(); });
-    connect(editor_, &QTextEdit::selectionChanged, this, [this] { updateStatus(false); applyPainter(); });
+    connect(editor_, &QTextEdit::selectionChanged, this, [this] { updateStatus(false); applyPainter(); updatePictureTab(); });
     connect(editor_, &QTextEdit::cursorPositionChanged, this, [this] {
         const int level = editor_->textCursor().blockFormat().headingLevel();
         if (level >= 1 && level <= 3) styles_->setCurrentIndex(level); else if (styles_->currentIndex() >= 1 && styles_->currentIndex() <= 3) styles_->setCurrentIndex(0);
-        updatePageIndicator(); updateTableTab();
+        updatePageIndicator(); updateTableTab(); updatePictureTab();
         QTimer::singleShot(0, this, [this] { ensureCaretVisible(); });
     });
     connect(editor_->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this, [this] { updateEditorHeight(); updatePageIndicator(); });
@@ -172,7 +172,8 @@ void WordWindow::buildRibbonTabs() {
     auto home = add(tr("Trang đầu")); auto insert = add(tr("Chèn")); auto layoutPage = add(tr("Bố cục")); auto references = add(tr("Tham chiếu"));
     auto mailings = add(tr("Thư tín")); auto review = add(tr("Xem lại")); auto view = add(tr("Xem"));
     auto table = add(tr("Bố cục bảng")); tablePageIndex_ = ribbon_->indexOf(table); ribbon_->setTabVisible(tablePageIndex_, false);
-    buildHomeTools(home); buildInsertTools(insert); buildLayoutTools(layoutPage); buildReferenceTools(references); buildMailTools(mailings); buildReviewTools(review); buildViewTools(view); buildTableTools(table);
+    auto picture = add(tr("Định dạng ảnh")); picturePageIndex_ = ribbon_->indexOf(picture); ribbon_->setTabVisible(picturePageIndex_, false);
+    buildHomeTools(home); buildInsertTools(insert); buildLayoutTools(layoutPage); buildReferenceTools(references); buildMailTools(mailings); buildReviewTools(review); buildViewTools(view); buildTableTools(table); buildPictureTools(picture);
     ribbon_->setCurrentIndex(1); lastRibbonTab_ = 1;
     // The "Tệp" tab opens the file menu instead of switching pages.
     connect(ribbon_, &QTabWidget::currentChanged, this, [this](int index) {

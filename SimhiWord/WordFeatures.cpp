@@ -62,6 +62,7 @@
 #include "SimhiWord/WordPageEdit.h"
 #include "SimhiWord/WordRibbon.h"
 #include "SimhiWord/WordIcons.h"
+#include "SimhiWord/WordImage.h"
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -781,6 +782,99 @@ void WordWindow::ensureCaretVisible() {
     const QRect r = editor_->cursorRect(); const QPoint p = editor_->mapTo(canvas_, QPoint(r.center().x(), r.center().y()));
     scroll_->ensureVisible(p.x(), p.y(), 20, r.height() / 2 + 32);
 }
+QImage WordWindow::pictureSource(const QString &name) const {
+    const QVariant v = editor_->document()->resource(QTextDocument::ImageResource, QUrl(name));
+    if (v.userType() == QMetaType::QImage) return v.value<QImage>();
+    if (v.userType() == QMetaType::QPixmap) return v.value<QPixmap>().toImage();
+    return {};
+}
+bool WordWindow::transformPicture(const std::function<QImage(const QImage &)> &transform) {
+    QTextCursor cursor; QTextImageFormat format;
+    if (!pageEdit_->selectedImage(&cursor, &format)) { statusBar()->showMessage(tr("Hãy chọn một ảnh trước."), 4000); return false; }
+    const QImage source = pictureSource(format.name()); if (source.isNull()) return false;
+    const QImage result = transform(source); if (result.isNull() || qint64(result.width()) * result.height() > 80000000) return false;
+    // Keep the on-page scale: the transformed picture is shown at the same pixel density as before.
+    const double scale = format.width() > 0 ? format.width() / source.width() : 1.0;
+    const QString name = QStringLiteral("simhi-image:/%1.png").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    editor_->document()->addResource(QTextDocument::ImageResource, QUrl(name), result);
+    format.setName(name); format.setWidth(qBound(8.0, result.width() * scale, 6000.0)); format.setHeight(qBound(8.0, result.height() * scale, 6000.0));
+    cursor.setCharFormat(format); editor_->setTextCursor(cursor); editor_->viewport()->update(); updatePictureTab();
+    return true;
+}
+bool WordWindow::resizePicture(double width, double height) {
+    QTextCursor cursor; QTextImageFormat format;
+    if (!pageEdit_->selectedImage(&cursor, &format) || format.width() <= 0 || format.height() <= 0) return false;
+    if (width <= 0 && height <= 0) return false;
+    const double ratio = format.height() / format.width();
+    if (width <= 0) width = height / ratio; if (height <= 0) height = width * ratio;
+    format.setWidth(qBound(8.0, width, 6000.0)); format.setHeight(qBound(8.0, height, 6000.0));
+    cursor.setCharFormat(format); editor_->setTextCursor(cursor); editor_->viewport()->update();
+    return true;
+}
+void WordWindow::updatePictureTab() {
+    if (!ribbon_ || picturePageIndex_ < 0) return;
+    const bool selected = pageEdit_->selectedImage();
+    if (ribbon_->isTabVisible(picturePageIndex_) == selected) return;
+    ribbon_->setTabVisible(picturePageIndex_, selected);
+    if (selected) { if (ribbon_->currentIndex() != picturePageIndex_) { lastRibbonTab_ = ribbon_->currentIndex(); ribbon_->setCurrentIndex(picturePageIndex_); } }
+    else if (ribbon_->currentIndex() == picturePageIndex_) ribbon_->setCurrentIndex(qBound(1, lastRibbonTab_, ribbon_->count() - 1));
+}
+void WordWindow::buildPictureTools(Page *picture) {
+    const auto make = [this](const QString &text, const char *id, std::function<void()> fn) {
+        auto action = addTool(text, QLatin1String(id));
+        connect(action, &QAction::triggered, this, [this, fn] { if (!pageEdit_->selectedImage()) { statusBar()->showMessage(tr("Hãy chọn một ảnh trước."), 4000); return; } fn(); editor_->setFocus(); });
+        return action;
+    };
+    const auto spin = [](QWidget *parent, double lo, double hi, double value, const QString &suffix) { auto s = new QDoubleSpinBox(parent); s->setRange(lo, hi); s->setDecimals(1); s->setValue(value); s->setSuffix(suffix); return s; };
+    auto rotL = make(tr("Xoay trái 90°"), "wordImgRotateLeft", [this] { transformPicture([](const QImage &i) { return Simhi::Word::rotateImage(i, 270); }); });
+    auto rotR = make(tr("Xoay phải 90°"), "wordImgRotateRight", [this] { transformPicture([](const QImage &i) { return Simhi::Word::rotateImage(i, 90); }); });
+    auto rot = make(tr("Xoay…"), "wordImgRotate", [this, spin] {
+        QDialog dialog(this); dialog.setWindowTitle(tr("Xoay ảnh")); auto form = new QFormLayout(&dialog);
+        auto angle = spin(&dialog, -360, 360, 15, QStringLiteral("°")); angle->setObjectName("pictureAngle"); form->addRow(tr("Góc xoay (theo chiều kim đồng hồ)"), angle);
+        auto buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog); form->addRow(buttons); connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept); connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() == QDialog::Accepted) { const double a = angle->value(); transformPicture([a](const QImage &i) { return Simhi::Word::rotateImage(i, a); }); }
+    });
+    auto flipH = make(tr("Lật ngang"), "wordImgFlipH", [this] { transformPicture([](const QImage &i) { return Simhi::Word::flipImage(i, true, false); }); });
+    auto flipV = make(tr("Lật dọc"), "wordImgFlipV", [this] { transformPicture([](const QImage &i) { return Simhi::Word::flipImage(i, false, true); }); });
+    auto size = make(tr("Kích thước…"), "wordImgSize", [this, spin] {
+        QTextImageFormat f; pageEdit_->selectedImage(nullptr, &f); const double ratio = f.width() > 0 ? f.height() / f.width() : 1;
+        QDialog dialog(this); dialog.setWindowTitle(tr("Kích thước ảnh")); auto form = new QFormLayout(&dialog);
+        auto w = spin(&dialog, 8, 6000, f.width(), tr(" px")); auto h = spin(&dialog, 8, 6000, f.height(), tr(" px")); w->setObjectName("pictureWidth"); h->setObjectName("pictureHeight");
+        auto lock = new QCheckBox(tr("Giữ tỉ lệ"), &dialog); lock->setChecked(true);
+        form->addRow(tr("Chiều rộng"), w); form->addRow(tr("Chiều cao"), h); form->addRow(lock);
+        connect(w, &QDoubleSpinBox::valueChanged, &dialog, [=](double v) { if (lock->isChecked() && w->hasFocus()) { QSignalBlocker b(h); h->setValue(v * ratio); } });
+        connect(h, &QDoubleSpinBox::valueChanged, &dialog, [=](double v) { if (lock->isChecked() && h->hasFocus()) { QSignalBlocker b(w); w->setValue(v / ratio); } });
+        auto buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog); form->addRow(buttons); connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept); connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() == QDialog::Accepted) resizePicture(w->value(), h->value());
+    });
+    auto original = make(tr("Kích thước gốc"), "wordImgReset", [this] { QTextImageFormat f; pageEdit_->selectedImage(nullptr, &f); const QImage src = pictureSource(f.name()); if (!src.isNull()) resizePicture(src.width(), src.height()); });
+    auto fit = make(tr("Vừa chiều rộng"), "wordImgFit", [this] { resizePicture(textWidthPx_, 0); });
+    auto crop = make(tr("Cắt…"), "wordImgCrop", [this, spin] {
+        QDialog dialog(this); dialog.setWindowTitle(tr("Cắt ảnh")); auto form = new QFormLayout(&dialog);
+        auto l = spin(&dialog, 0, 90, 0, QStringLiteral(" %")), t = spin(&dialog, 0, 90, 0, QStringLiteral(" %")), r = spin(&dialog, 0, 90, 0, QStringLiteral(" %")), b = spin(&dialog, 0, 90, 0, QStringLiteral(" %"));
+        l->setObjectName("cropLeft"); t->setObjectName("cropTop"); r->setObjectName("cropRight"); b->setObjectName("cropBottom");
+        form->addRow(tr("Cắt bên trái"), l); form->addRow(tr("Cắt phía trên"), t); form->addRow(tr("Cắt bên phải"), r); form->addRow(tr("Cắt phía dưới"), b);
+        auto buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog); form->addRow(buttons); connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept); connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() == QDialog::Accepted) { const double a = l->value() / 100, c = t->value() / 100, d = r->value() / 100, e = b->value() / 100; transformPicture([=](const QImage &i) { return Simhi::Word::cropImage(i, a, c, d, e); }); }
+    });
+    auto gray = make(tr("Thang xám"), "wordImgGray", [this] { transformPicture([](const QImage &i) { return Simhi::Word::grayscaleImage(i); }); });
+    auto invert = make(tr("Đảo màu"), "wordImgInvert", [this] { transformPicture([](const QImage &i) { return Simhi::Word::invertImage(i); }); });
+    auto remove = make(tr("Xóa ảnh"), "wordImgDelete", [this] { QTextCursor c; if (pageEdit_->selectedImage(&c)) { c.removeSelectedText(); editor_->setTextCursor(c); } });
+
+    auto arrange = picture->addGroup(tr("Sắp xếp"));
+    arrange->addLarge(rotL); arrange->addLarge(rotR);
+    auto b1 = arrange->addBlock(); arrange->addSmall(b1, flipH, true); arrange->addSmall(b1, flipV, true); arrange->addSmall(b1, rot, true);
+    auto sizing = picture->addGroup(tr("Kích thước"));
+    sizing->addLarge(size);
+    auto b2 = sizing->addBlock(); sizing->addSmall(b2, original, true); sizing->addSmall(b2, fit, true); sizing->addSmall(b2, crop, true);
+    auto adjust = picture->addGroup(tr("Điều chỉnh"));
+    auto b3 = adjust->addBlock(); adjust->addSmall(b3, gray, true); adjust->addSmall(b3, invert, true);
+    auto place = picture->addGroup(tr("Vị trí"));
+    auto b4 = place->addBlock();
+    for (const char *id : {"wordAlignLeft", "wordAlignCenter", "wordAlignRight"}) if (auto a = findChild<QAction *>(id)) place->addSmall(b4, a, true);
+    auto del = picture->addGroup(tr("Xóa"));
+    del->addLarge(remove);
+}
 void WordWindow::updateTableTab() {
     if (!ribbon_ || tablePageIndex_ < 0) return;
     const bool inTable = currentTable() != nullptr;
@@ -906,6 +1000,7 @@ void WordWindow::updatePageCanvas() {
     const double heightMm = settings_.landscape ? qMin(mmSize.width(), mmSize.height()) : qMax(mmSize.width(), mmSize.height());
     const double pxPerMm = baseDpi_ / 25.4; // geometry at 100%; the editor lays out at baseDpi * zoom
     const double zoom = zoomPercent_ / 100.0;
+    textWidthPx_ = qMax(100.0, (widthMm - settings_.marginLeft - settings_.marginRight) * pxPerMm);
     WordPageEdit::Geometry g;
     g.baseDpi = baseDpi_; g.zoom = zoom;
     g.pageWidth = qBound(300.0, widthMm * pxPerMm, 3200.0); g.pageHeight = qBound(300.0, heightMm * pxPerMm, 4600.0);

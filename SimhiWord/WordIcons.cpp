@@ -54,6 +54,29 @@ struct Canvas {
 bool draw(Canvas &c, const QString &id, const QColor &accent) {
     auto &p = c.p;
     const QColor acc = accent.isValid() ? accent : kRed;
+    // Picture tools: a small picture glyph plus a modifier.
+    const auto picture = [&](double x, double y, double w, double h, bool gray = false) {
+        c.sheet(x, y, w, h, kBlue); c.fill(gray ? kGray : kGreen); QPolygonF m; m << QPointF(x + w * 0.1, y + h * 0.88) << QPointF(x + w * 0.38, y + h * 0.5) << QPointF(x + w * 0.58, y + h * 0.74) << QPointF(x + w * 0.72, y + h * 0.6) << QPointF(x + w * 0.92, y + h * 0.88); p.drawPolygon(m);
+        c.fill(gray ? kGray : kYellow); p.drawEllipse(QPointF(x + w * 0.75, y + h * 0.28), w * 0.1, w * 0.1);
+    };
+    if (id.startsWith(QLatin1String("wordImg"))) {
+        if (id == "wordImgRotateLeft" || id == "wordImgRotateRight") {
+            const bool left = id == "wordImgRotateLeft"; picture(7, 11, 18, 17);
+            c.pen(kBlue, 2.2); p.drawArc(QRectF(5, 1, 22, 16), left ? 20 * 16 : 40 * 16, left ? 130 * 16 : 130 * 16);
+            c.arrow(left ? 8 : 24, 5.5, left ? 8 : 24, 9.5, kBlue, 2.2);
+        } else if (id == "wordImgRotate") { p.save(); p.translate(16, 16); p.rotate(-18); p.translate(-16, -16); picture(6, 7, 20, 18); p.restore(); c.arrow(26, 4, 29, 11, kBlue, 2);
+        } else if (id == "wordImgFlipH") { picture(2, 8, 11, 16); picture(19, 8, 11, 16); p.setPen(QPen(kBlue, 1.6, Qt::DashLine)); p.drawLine(QPointF(16, 3), QPointF(16, 29));
+        } else if (id == "wordImgFlipV") { picture(8, 2, 16, 11); picture(8, 19, 16, 11); p.setPen(QPen(kBlue, 1.6, Qt::DashLine)); p.drawLine(QPointF(3, 16), QPointF(29, 16));
+        } else if (id == "wordImgSize") { picture(5, 9, 18, 18); c.arrow(20, 12, 29, 3, kBlue, 2); c.arrow(12, 20, 3, 29, kBlue, 2); c.arrow(20, 12, 28.9, 3, kBlue, 2);
+        } else if (id == "wordImgReset") { picture(3, 5, 26, 22); c.text("1:1", QRectF(3, 14, 26, 14), 11, true, kPaper); p.setPen(Qt::NoPen);
+        } else if (id == "wordImgFit") { picture(6, 4, 20, 14); c.arrow(4, 25, 28, 25, kBlue, 2); c.arrow(28, 25, 4, 25, kBlue, 2);
+        } else if (id == "wordImgCrop") { c.pen(kBlue, 2.6); p.drawLine(QPointF(9, 2), QPointF(9, 23)); p.drawLine(QPointF(9, 23), QPointF(30, 23)); p.drawLine(QPointF(2, 9), QPointF(23, 9)); p.drawLine(QPointF(23, 9), QPointF(23, 30));
+        } else if (id == "wordImgGray") { picture(4, 5, 24, 22, true);
+        } else if (id == "wordImgInvert") { c.pen(kBlue, 2.2); p.setBrush(kPaper); p.drawEllipse(QPointF(16, 16), 11, 11); c.fill(kBlue); QPainterPath half; half.moveTo(16, 5); half.arcTo(QRectF(5, 5, 22, 22), 90, -180); half.closeSubpath(); p.drawPath(half);
+        } else if (id == "wordImgDelete") { picture(4, 5, 22, 20); c.pen(kRed, 3); p.drawLine(QPointF(18, 18), QPointF(29, 29)); p.drawLine(QPointF(29, 18), QPointF(18, 29));
+        } else return false;
+        return true;
+    }
     if (id == "wordSave") {
         c.fill(kBlue); p.drawRoundedRect(QRectF(5, 5, 22, 22), 2.5, 2.5);
         c.fill(kPaper); p.drawRect(QRectF(10, 5, 12, 8)); p.drawRect(QRectF(9, 17, 14, 10));
