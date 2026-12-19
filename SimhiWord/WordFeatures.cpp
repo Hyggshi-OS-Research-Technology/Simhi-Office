@@ -763,7 +763,7 @@ void WordWindow::buildTellMe() {
         if (auto action = byName.value(text)) { QTimer::singleShot(0, this, [edit, action] { edit->clear(); action->trigger(); }); }
     });
     auto find = new QAction(this); find->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Q)); addAction(find); connect(find, &QAction::triggered, edit, qOverload<>(&QWidget::setFocus));
-    static_cast<QHBoxLayout *>(titleBar_->layout())->addWidget(edit);
+    auto titleRow = static_cast<QHBoxLayout *>(titleBar_->layout()); const int at = titleRow->count() - 3; titleRow->insertWidget(at, edit); titleRow->insertSpacing(at + 1, 6); // before the caption buttons
 }
 void WordWindow::updateEditorHeight() {
     if (!pageSheet_ || !editor_) return;
@@ -796,25 +796,36 @@ void WordWindow::updatePageIndicator() {
 }
 
 void WordWindow::applyOfficeTheme() {
+    const bool d = darkMode_;
     QHash<QString, QString> t{
-        {"title", "#2b579a"}, {"pane", "#f3f3f3"}, {"line", "#d6d6d6"}, {"text", "#262626"}, {"muted", "#5b5b5b"}, {"hover", "#e1e1e1"}, {"hoverLine", "#c6c6c6"},
-        {"checked", "#c5d9f1"}, {"checkedLine", "#7eaee6"}, {"accent", "#2b579a"}, {"field", "#ffffff"}, {"fieldLine", "#c6c6c6"},
-        {"desk", darkMode_ ? "#14171c" : "#e6e6e6"}, {"page", darkMode_ ? "#1f2328" : "#ffffff"}, {"pageLine", darkMode_ ? "#30363d" : "#c8c6c4"}, {"status", "#2b579a"}, {"pageText", darkMode_ ? "#e6e6e6" : "#1f1f1f"}};
+        {"title", d ? "#23272e" : "#2b579a"}, {"tabHover", d ? "#3a3f47" : "#3f6bb0"}, {"fileTab", d ? "#14161a" : "#1d3f7a"}, {"fileTabHover", d ? "#2d3138" : "#28509a"},
+        {"pane", d ? "#2b2f36" : "#f3f3f3"}, {"line", d ? "#3d424b" : "#d6d6d6"}, {"text", d ? "#e6e6e6" : "#262626"}, {"muted", d ? "#a3a8b0" : "#5b5b5b"},
+        {"hover", d ? "#3a3f47" : "#e1e1e1"}, {"hoverLine", d ? "#505662" : "#c6c6c6"}, {"pressed", d ? "#4a505a" : "#cfcfcf"},
+        {"checked", d ? "#35507a" : "#c5d9f1"}, {"checkedLine", d ? "#6a9be0" : "#7eaee6"}, {"accent", d ? "#8ab4f8" : "#2b579a"},
+        {"field", d ? "#1f2328" : "#ffffff"}, {"fieldLine", d ? "#4a505a" : "#c6c6c6"}, {"disabled", d ? "#6f747c" : "#9a9a9a"},
+        {"selection", d ? "#35507a" : "#cfe4fa"}, {"menuBg", d ? "#2b2f36" : "#ffffff"}, {"menuLine", d ? "#4a505a" : "#c6c6c6"},
+        {"menuSel", d ? "#3a4a63" : "#dce9f7"}, {"menuSelText", d ? "#ffffff" : "#1a1a1a"},
+        {"qatBg", d ? "#2b2f36" : "#ffffff"}, {"qatHover", d ? "#3a3f47" : "#dce9f7"}, {"qatHoverLine", d ? "#505662" : "#9fc1e8"},
+        {"tellBg", d ? "#1f2328" : "#ffffff"}, {"tellText", d ? "#e6e6e6" : "#262626"},
+        {"desk", d ? "#14171c" : "#e6e6e6"}, {"page", d ? "#1f2328" : "#ffffff"}, {"pageLine", d ? "#30363d" : "#c8c6c4"}, {"pageText", d ? "#e6e6e6" : "#1f1f1f"},
+        {"status", d ? "#23272e" : "#2b579a"}, {"scroll", d ? "#4a505a" : "#b0b0b0"}, {"scrollHover", d ? "#6a707c" : "#8c8c8c"}};
     QString css = QStringLiteral(R"(
+QMainWindow { background: @title@; }
+QWidget#wordContainer { background: @pane@; }
 QWidget#wordTitleBar { background: @title@; }
 QLabel#wordTitleText { color: #ffffff; font-size: 12px; background: transparent; border: none; padding: 0 8px; }
-QFrame#wordQat { background: #ffffff; border-radius: 3px; }
+QFrame#wordQat { background: @qatBg@; border-radius: 3px; }
 QToolButton#qatButton { border: 1px solid transparent; border-radius: 2px; padding: 2px 4px; background: transparent; }
-QToolButton#qatButton:hover { background: #dce9f7; border-color: #9fc1e8; }
-QLineEdit#tellMe { background: #ffffff; color: #262626; border: 1px solid #ffffff; border-radius: 2px; padding: 3px 8px; min-width: 240px; max-width: 240px; }
+QToolButton#qatButton:hover { background: @qatHover@; border-color: @qatHoverLine@; }
+QLineEdit#tellMe { background: @tellBg@; color: @tellText@; border: 1px solid @tellBg@; border-radius: 2px; padding: 3px 8px; min-width: 240px; max-width: 240px; }
 QTabWidget#wordRibbon { background: @title@; }
 QTabWidget#wordRibbon::pane { border: none; border-bottom: 1px solid @line@; background: @pane@; }
 QTabWidget#wordRibbon QTabBar { background: @title@; }
 QTabBar::tab { background: transparent; color: #ffffff; padding: 6px 14px; margin: 0; border: none; font-size: 13px; }
-QTabBar::tab:hover { background: #3f6bb0; }
+QTabBar::tab:hover { background: @tabHover@; }
 QTabBar::tab:selected { background: @pane@; color: @accent@; }
-QTabBar::tab:first { background: #1d3f7a; padding: 6px 22px; font-weight: bold; color: #ffffff; }
-QTabBar::tab:first:hover { background: #28509a; }
+QTabBar::tab:first { background: @fileTab@; padding: 6px 22px; font-weight: bold; color: #ffffff; }
+QTabBar::tab:first:hover { background: @fileTabHover@; }
 QScrollArea#ribbonPage, QWidget#ribbonPageContent, #ribbonPage QWidget#qt_scrollarea_viewport { background: @pane@; }
 QFrame#ribbonGroup { background: transparent; border: none; border-right: 1px solid @line@; }
 QLabel#ribbonGroupTitle { color: @muted@; font-size: 11px; background: transparent; padding: 0 0 3px 0; min-height: 16px; }
@@ -823,38 +834,54 @@ QToolButton#ribbonLauncher:hover { background: @hover@; }
 QToolButton#ribbonLarge, QToolButton#ribbonSmall { color: @text@; background: transparent; border: 1px solid transparent; border-radius: 2px; padding: 2px 4px; font-size: 12px; }
 QToolButton#ribbonLarge { padding: 3px 4px 0 4px; }
 QToolButton#ribbonLarge:hover, QToolButton#ribbonSmall:hover { background: @hover@; border-color: @hoverLine@; }
-QToolButton#ribbonLarge:pressed, QToolButton#ribbonSmall:pressed { background: #cfcfcf; }
+QToolButton#ribbonLarge:pressed, QToolButton#ribbonSmall:pressed { background: @pressed@; }
 QToolButton#ribbonLarge:checked, QToolButton#ribbonSmall:checked { background: @checked@; border-color: @checkedLine@; }
-QToolButton#ribbonLarge:disabled, QToolButton#ribbonSmall:disabled { color: #9a9a9a; }
+QToolButton#ribbonLarge:disabled, QToolButton#ribbonSmall:disabled { color: @disabled@; }
 QToolButton::menu-indicator { image: none; width: 0; }
 QToolButton::menu-button { border: none; width: 11px; }
 QToolButton::menu-arrow { width: 7px; height: 7px; }
 QComboBox, QFontComboBox { background: @field@; color: @text@; border: 1px solid @fieldLine@; padding: 1px 4px; border-radius: 0; font-size: 12px; }
 QComboBox:hover, QFontComboBox:hover { border-color: @accent@; }
-QComboBox QAbstractItemView { background: @field@; color: @text@; selection-background-color: #cfe4fa; selection-color: #262626; border: 1px solid @fieldLine@; }
+QComboBox QAbstractItemView { background: @field@; color: @text@; selection-background-color: @selection@; selection-color: @text@; border: 1px solid @fieldLine@; }
 QFrame#styleGallery { background: @field@; border: 1px solid @fieldLine@; }
 QToolButton#styleGalleryMore { border: none; border-left: 1px solid @fieldLine@; color: @text@; background: @pane@; }
 QToolButton#styleGalleryMore:hover { background: @hover@; }
-QMenu { background: #ffffff; color: #262626; border: 1px solid #c6c6c6; padding: 2px; }
+QMenu { background: @menuBg@; color: @text@; border: 1px solid @menuLine@; padding: 2px; }
 QMenu::item { padding: 5px 28px 5px 26px; }
-QMenu::item:selected { background: #dce9f7; color: #1a1a1a; }
-QMenu::separator { height: 1px; background: #d6d6d6; margin: 3px 6px; }
+QMenu::item:selected { background: @menuSel@; color: @menuSelText@; }
+QMenu::item:disabled { color: @disabled@; }
+QMenu::separator { height: 1px; background: @line@; margin: 3px 6px; }
 QWidget#wordRulerBar { background: @desk@; }
 QScrollArea#wordScroll, QWidget#wordCanvas, #wordScroll QWidget#qt_scrollarea_viewport { background: @desk@; }
 QFrame#wordPageSheet { background: @desk@; border: none; }
 QTextEdit#wordEditor { background: @page@; color: @pageText@; selection-background-color: #3b6ea5; selection-color: #ffffff; }
 QScrollBar:vertical { background: @desk@; width: 15px; margin: 0; }
-QScrollBar::handle:vertical { background: #b0b0b0; min-height: 36px; margin: 2px 3px; border-radius: 2px; }
-QScrollBar::handle:vertical:hover { background: #8c8c8c; }
+QScrollBar::handle:vertical { background: @scroll@; min-height: 36px; margin: 2px 3px; border-radius: 2px; }
+QScrollBar::handle:vertical:hover { background: @scrollHover@; }
 QScrollBar:horizontal { background: @desk@; height: 15px; margin: 0; }
-QScrollBar::handle:horizontal { background: #b0b0b0; min-width: 36px; margin: 3px 2px; border-radius: 2px; }
-QScrollBar::handle:horizontal:hover { background: #8c8c8c; }
+QScrollBar::handle:horizontal { background: @scroll@; min-width: 36px; margin: 3px 2px; border-radius: 2px; }
+QScrollBar::handle:horizontal:hover { background: @scrollHover@; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QToolTip { background: @menuBg@; color: @text@; border: 1px solid @menuLine@; padding: 3px 6px; }
+)");
+    if (d) css += QStringLiteral(R"(
+QDialog, QMessageBox, QInputDialog { background: @pane@; color: @text@; }
+QDialog QLabel, QMessageBox QLabel, QDockWidget QLabel { color: @text@; background: transparent; }
+QDialog QLineEdit, QDialog QSpinBox, QDialog QDoubleSpinBox, QDialog QComboBox, QDialog QPlainTextEdit, QDialog QTextEdit { background: @field@; color: @text@; border: 1px solid @fieldLine@; padding: 2px 4px; selection-background-color: #3b6ea5; }
+QDialog QCheckBox, QDialog QRadioButton, QDialog QGroupBox { color: @text@; background: transparent; }
+QPushButton { background: @hover@; color: @text@; border: 1px solid @hoverLine@; padding: 4px 14px; border-radius: 2px; }
+QPushButton:hover { background: @pressed@; }
+QPushButton:default { border-color: @accent@; }
+QPushButton:disabled { color: @disabled@; }
+QDialog QListWidget, QDialog QTreeWidget, QDockWidget QTreeWidget, QDockWidget QListWidget, QDialog QTableView { background: @field@; color: @text@; border: 1px solid @fieldLine@; alternate-background-color: @pane@; }
+QTreeWidget::item:selected, QListWidget::item:selected { background: @selection@; color: @text@; }
+QHeaderView::section { background: @pane@; color: @text@; border: 1px solid @line@; padding: 2px 4px; }
+QDockWidget { color: @text@; }
+QDockWidget::title { background: @pane@; padding: 4px 8px; }
 )");
     for (auto it = t.cbegin(); it != t.cend(); ++it) css.replace(QLatin1Char('@') + it.key() + QLatin1Char('@'), it.value());
-    centralWidget()->setStyleSheet(css);
-    if (pageEdit_) pageEdit_->setColors(QColor(t.value("desk")), QColor(t.value("pageLine")), darkMode_ ? QColor("#8b949e") : QColor("#6b6b6b"));
+    setStyleSheet(css);
     statusBar()->setStyleSheet(QStringLiteral(
         "QStatusBar { background: %1; color: #ffffff; } QStatusBar::item { border: none; }"
         "QStatusBar QLabel { color: #ffffff; padding: 0 8px; background: transparent; }"
@@ -866,6 +893,10 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
         "QSlider::sub-page:horizontal { height: 2px; background: #ffffff; }"
         "QSlider::add-page:horizontal { height: 2px; background: rgba(255,255,255,110); }"
         "QSlider::handle:horizontal { width: 6px; height: 14px; background: #ffffff; margin: -6px 0; border-radius: 1px; }").arg(t.value("status")));
+    Simhi::Word::setIconDarkTheme(d);
+    if (pageEdit_) pageEdit_->setColors(QColor(t.value("desk")), QColor(t.value("pageLine")), d ? QColor("#8b949e") : QColor("#6b6b6b"));
+    if (styles_) styles_->update();
+    for (auto w : findChildren<QWidget *>()) if (qobject_cast<QToolButton *>(w) || w->objectName() == QLatin1String("styleGallery")) w->update();
 }
 
 void WordWindow::updatePageCanvas() {

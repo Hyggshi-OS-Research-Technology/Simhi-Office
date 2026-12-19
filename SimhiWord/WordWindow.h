@@ -37,7 +37,13 @@ protected:
     void closeEvent(QCloseEvent *event) override;
     void onDocumentSaved() override;
     void resizeEvent(QResizeEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void changeEvent(QEvent *event) override;
 private:
+    static constexpr int kEdge = 5; // width of the invisible resize border of the frameless window
+    Qt::Edges edgesAt(const QPoint &position) const;
     using Page = Simhi::Word::RibbonPage;
     // WordWindow.cpp
     void showFindReplace();

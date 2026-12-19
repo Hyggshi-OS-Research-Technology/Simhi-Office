@@ -6,6 +6,8 @@
 #include "Core/FileIO.h"
 #include <QAction>
 #include <QCloseEvent>
+#include <QMouseEvent>
+#include <QWindow>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
@@ -49,6 +51,7 @@
 #include <QScrollBar>
 #include "SimhiWord/WordRibbon.h"
 #include "SimhiWord/WordPageEdit.h"
+#include "SimhiWord/WordTitleBar.h"
 #include <QToolButton>
 #include <QUrl>
 #include <QUuid>
@@ -61,6 +64,8 @@ WordWindow::WordWindow(RecentCallback recent)
       autoSave_(std::make_unique<Simhi::Word::AutoSaveManager>()),
       spellHighlighter_(new Simhi::Word::SpellHighlighter(editor_->document(), &spellChecker_)) {
     resize(1240, 800);
+    setWindowFlag(Qt::FramelessWindowHint, true); // the title bar below replaces the OS frame
+    setMouseTracking(true); setContentsMargins(kEdge, kEdge, kEdge, kEdge);
     pageEdit_ = static_cast<WordPageEdit *>(editor_);
     // The classic menu bar stays as the owner of the file actions (and their shortcuts) but takes no
     // room: the Word-style chrome below replaces it.
@@ -137,8 +142,8 @@ QAction *WordWindow::addTool(const QString &text, const QString &id, const QKeyS
     return action;
 }
 void WordWindow::buildTitleBar() {
-    titleBar_ = new QWidget(this); titleBar_->setObjectName("wordTitleBar"); titleBar_->setFixedHeight(34);
-    auto row = new QHBoxLayout(titleBar_); row->setContentsMargins(10, 3, 10, 3); row->setSpacing(8);
+    titleBar_ = new WordTitleBar(this); titleBar_->setFixedHeight(34);
+    auto row = new QHBoxLayout(titleBar_); row->setContentsMargins(10, 0, 0, 0); row->setSpacing(8);
     auto logo = new QLabel(titleBar_); logo->setObjectName("wordLogo"); logo->setFixedSize(24, 24);
     QPixmap pm(48, 48); pm.setDevicePixelRatio(2); pm.fill(Qt::transparent);
     { QPainter p(&pm); p.setRenderHint(QPainter::Antialiasing); p.setBrush(QColor("#ffffff")); p.setPen(Qt::NoPen); p.drawRoundedRect(QRectF(1, 1, 22, 22), 4, 4);
@@ -158,6 +163,7 @@ void WordWindow::buildTitleBar() {
     titleLabel_->setStyleSheet(QStringLiteral("QLabel#wordTitleText { color: #ffffff; background: transparent; border: none; font-size: 12px; padding: 0 8px; }"));
     row->addWidget(titleLabel_);
     row->addStretch(1);
+    static_cast<WordTitleBar *>(titleBar_)->addCaptionButtons(row);
 }
 void WordWindow::buildRibbonTabs() {
     ribbon_ = new QTabWidget(this); ribbon_->setObjectName("wordRibbon"); ribbon_->setDocumentMode(true); ribbon_->tabBar()->setExpanding(false); ribbon_->tabBar()->setDrawBase(false); ribbon_->tabBar()->setFocusPolicy(Qt::NoFocus);
@@ -197,6 +203,38 @@ void WordWindow::buildStatusBar() {
     bar->addPermanentWidget(zoomOutBtn); bar->addPermanentWidget(zoomSlider_); bar->addPermanentWidget(zoomInBtn); bar->addPermanentWidget(zoomLabel_);
 }
 void WordWindow::resizeEvent(QResizeEvent *event) { EditorWindow::resizeEvent(event); positionRuler(); }
+Qt::Edges WordWindow::edgesAt(const QPoint &p) const {
+    if (isMaximized() || isFullScreen()) return {};
+    Qt::Edges e;
+    const int corner = 14;
+    if (p.x() < kEdge || (p.x() < corner && p.y() < kEdge) || (p.x() < corner && p.y() >= height() - kEdge)) e |= Qt::LeftEdge;
+    if (p.x() >= width() - kEdge || (p.x() >= width() - corner && p.y() < kEdge) || (p.x() >= width() - corner && p.y() >= height() - kEdge)) e |= Qt::RightEdge;
+    if (p.y() < kEdge || (p.y() < corner && p.x() < kEdge) || (p.y() < corner && p.x() >= width() - kEdge)) e |= Qt::TopEdge;
+    if (p.y() >= height() - kEdge || (p.y() >= height() - corner && p.x() < kEdge) || (p.y() >= height() - corner && p.x() >= width() - kEdge)) e |= Qt::BottomEdge;
+    return e;
+}
+void WordWindow::mouseMoveEvent(QMouseEvent *event) {
+    const Qt::Edges e = edgesAt(event->position().toPoint());
+    if ((e & Qt::LeftEdge && e & Qt::TopEdge) || (e & Qt::RightEdge && e & Qt::BottomEdge)) setCursor(Qt::SizeFDiagCursor);
+    else if ((e & Qt::RightEdge && e & Qt::TopEdge) || (e & Qt::LeftEdge && e & Qt::BottomEdge)) setCursor(Qt::SizeBDiagCursor);
+    else if (e & (Qt::LeftEdge | Qt::RightEdge)) setCursor(Qt::SizeHorCursor);
+    else if (e & (Qt::TopEdge | Qt::BottomEdge)) setCursor(Qt::SizeVerCursor);
+    else unsetCursor();
+    EditorWindow::mouseMoveEvent(event);
+}
+void WordWindow::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton) if (const Qt::Edges e = edgesAt(event->position().toPoint()); e && windowHandle()) { windowHandle()->startSystemResize(e); event->accept(); return; }
+    EditorWindow::mousePressEvent(event);
+}
+void WordWindow::leaveEvent(QEvent *event) { unsetCursor(); EditorWindow::leaveEvent(event); }
+void WordWindow::changeEvent(QEvent *event) {
+    EditorWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange) {
+        const int m = (isMaximized() || isFullScreen()) ? 0 : kEdge;
+        setContentsMargins(m, m, m, m);
+        if (titleBar_) static_cast<WordTitleBar *>(titleBar_)->refreshMaximizeState();
+    }
+}
 bool WordWindow::supportsPath(const QString &path) const {
     static const QStringList extensions{QStringLiteral("docx"), QStringLiteral("txt"), QStringLiteral("simhiword"), QStringLiteral("md"), QStringLiteral("markdown"), QStringLiteral("html"), QStringLiteral("htm")};
     return extensions.contains(QFileInfo(path).suffix().toLower());
