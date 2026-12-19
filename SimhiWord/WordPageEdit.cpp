@@ -1,6 +1,10 @@
 #include "SimhiWord/WordPageEdit.h"
 #include <QAbstractTextDocumentLayout>
+#include <QAbstractTextDocumentLayout>
+#include <QMouseEvent>
 #include <QPaintEvent>
+#include <QTextBlock>
+#include <QTextLayout>
 #include <QPainter>
 #include <QSignalBlocker>
 #include <QTextDocument>
@@ -58,6 +62,87 @@ void WordPageEdit::resizeEvent(QResizeEvent *event) {
     applyLayout();
 }
 
+namespace { constexpr double kHandle = 9.0; }
+
+bool WordPageEdit::imageRectAt(int position, QRectF *rect) const {
+    // The picture sits on the baseline of its line, left edge at the caret x of its position.
+    auto *doc = document(); const QTextBlock block = doc->findBlock(position); if (!block.isValid() || !block.layout()) return false;
+    const QTextLine line = block.layout()->lineForTextPosition(position - block.position()); if (!line.isValid()) return false;
+    QTextCursor after(doc); after.setPosition(position + 1); const QTextCharFormat cf = after.charFormat(); if (!cf.isImageFormat()) return false;
+    const QTextImageFormat image = cf.toImageFormat();
+    const QRectF blockRect = doc->documentLayout()->blockBoundingRect(block);
+    const double w = image.width() * g_.zoom, h = image.height() * g_.zoom;
+    const double x = blockRect.x() + line.cursorToX(position - block.position());
+    const double bottom = blockRect.y() + line.y() + line.ascent();
+    if (rect) *rect = QRectF(x, bottom - h, w, h);
+    return true;
+}
+
+bool WordPageEdit::selectedImage(QTextCursor *cursor, QTextImageFormat *format, QRectF *rect) const {
+    QTextCursor c = textCursor();
+    if (!c.hasSelection() || c.selectionEnd() - c.selectionStart() != 1) return false;
+    const int start = c.selectionStart();
+    if (document()->characterAt(start) != QChar::ObjectReplacementCharacter) return false;
+    QTextCursor probe(document()); probe.setPosition(start + 1); if (!probe.charFormat().isImageFormat()) return false;
+    if (cursor) *cursor = c; if (format) *format = probe.charFormat().toImageFormat();
+    if (rect && !imageRectAt(start, rect)) return false;
+    return true;
+}
+
+bool WordPageEdit::resizeSelectedImage(double width) {
+    QTextCursor c; QTextImageFormat f; if (!selectedImage(&c, &f) || f.width() <= 0 || f.height() <= 0) return false;
+    width = qBound(8.0, width, 6000.0);
+    f.setHeight(width * f.height() / f.width()); f.setWidth(width);
+    c.setCharFormat(f); setTextCursor(c); return true;
+}
+
+int WordPageEdit::handleAt(const QPointF &position) const {
+    QRectF r; if (!selectedImage(nullptr, nullptr, &r)) return 0;
+    const QPointF corners[4] = {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
+    for (int i = 0; i < 4; ++i) if (QRectF(corners[i].x() - kHandle / 2 - 2, corners[i].y() - kHandle / 2 - 2, kHandle + 4, kHandle + 4).contains(position)) return i + 1;
+    return 0;
+}
+
+void WordPageEdit::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton && !isReadOnly()) {
+        const QPointF pos = event->position();
+        if (const int handle = handleAt(pos)) {
+            QTextImageFormat f; QRectF r; selectedImage(nullptr, &f, &r);
+            dragHandle_ = handle; dragSteps_ = 0; dragStart_ = pos; dragWidth0_ = f.width(); dragRatio_ = f.width() > 0 ? f.height() / f.width() : 1;
+            event->accept(); return;
+        }
+        // A click on a picture selects it, like in Word.
+        const QTextCursor hit = cursorForPosition(pos.toPoint());
+        for (const int p : {hit.position() - 1, hit.position()}) {
+            if (p < 0 || document()->characterAt(p) != QChar::ObjectReplacementCharacter) continue;
+            QRectF r; if (!imageRectAt(p, &r) || !r.adjusted(-2, -2, 2, 2).contains(pos)) continue;
+            QTextCursor c(document()); c.setPosition(p); c.setPosition(p + 1, QTextCursor::KeepAnchor); setTextCursor(c); viewport()->update(); event->accept(); return;
+        }
+    }
+    QTextEdit::mousePressEvent(event);
+}
+void WordPageEdit::mouseMoveEvent(QMouseEvent *event) {
+    if (dragHandle_) {
+        const double dx = (event->position().x() - dragStart_.x()) / g_.zoom;
+        const double signedDx = (dragHandle_ == 1 || dragHandle_ == 4) ? -dx : dx; // dragging a left corner outwards grows the picture
+        QTextCursor c; QTextImageFormat f; if (selectedImage(&c, &f)) {
+            const double width = qBound(16.0, dragWidth0_ + signedDx, 6000.0);
+            f.setWidth(width); f.setHeight(width * dragRatio_);
+            // One undo step for the whole drag.
+            if (dragSteps_++ == 0) c.beginEditBlock(); else c.joinPreviousEditBlock();
+            c.setCharFormat(f); c.endEditBlock(); setTextCursor(c);
+        }
+        event->accept(); return;
+    }
+    const int handle = handleAt(event->position());
+    viewport()->setCursor(handle == 1 || handle == 3 ? Qt::SizeFDiagCursor : handle ? Qt::SizeBDiagCursor : Qt::IBeamCursor);
+    QTextEdit::mouseMoveEvent(event);
+}
+void WordPageEdit::mouseReleaseEvent(QMouseEvent *event) {
+    if (dragHandle_) { dragHandle_ = 0; event->accept(); return; }
+    QTextEdit::mouseReleaseEvent(event);
+}
+
 void WordPageEdit::paintEvent(QPaintEvent *event) {
     QTextEdit::paintEvent(event);
     QPainter p(viewport()); p.setClipRegion(event->region()); p.setRenderHint(QPainter::TextAntialiasing);
@@ -82,5 +167,16 @@ void WordPageEdit::paintEvent(QPaintEvent *event) {
         } else p.drawLine(QPointF(0, top + pageH - 1), QPointF(pageW, top + pageH - 1));
         p.drawLine(QPointF(0, top + (n ? gap / 2 : 0)), QPointF(0, top + pageH - (n + 1 < count ? gap / 2 : 0)));
         p.drawLine(QPointF(pageW - 1, top + (n ? gap / 2 : 0)), QPointF(pageW - 1, top + pageH - (n + 1 < count ? gap / 2 : 0)));
+    }
+    QRectF image; QTextImageFormat imageFormat;
+    if (selectedImage(nullptr, &imageFormat, &image)) {
+        p.setClipping(false); p.setRenderHint(QPainter::Antialiasing, false);
+        // Qt tints a selected picture with the selection colour; redraw it untouched, as Word does.
+        const QVariant resource = document()->resource(QTextDocument::ImageResource, QUrl(imageFormat.name()));
+        if (resource.userType() == QMetaType::QImage) { p.setRenderHint(QPainter::SmoothPixmapTransform, true); p.drawImage(image, resource.value<QImage>()); }
+        const QColor accent(0x2b, 0x79, 0xd8);
+        p.setPen(QPen(accent, 1.5)); p.setBrush(Qt::NoBrush); p.drawRect(image);
+        p.setBrush(Qt::white);
+        for (const QPointF &pt : {image.topLeft(), image.topRight(), image.bottomRight(), image.bottomLeft()}) p.drawRect(QRectF(pt.x() - kHandle / 2, pt.y() - kHandle / 2, kHandle, kHandle));
     }
 }

@@ -7,6 +7,8 @@
 #include <QTextCharFormat>
 #include <memory>
 #include <optional>
+#include <functional>
+#include <QImage>
 class QAction;
 class QComboBox;
 class QDockWidget;
@@ -37,7 +39,13 @@ protected:
     void closeEvent(QCloseEvent *event) override;
     void onDocumentSaved() override;
     void resizeEvent(QResizeEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void changeEvent(QEvent *event) override;
 private:
+    static constexpr int kEdge = 5; // width of the invisible resize border of the frameless window
+    Qt::Edges edgesAt(const QPoint &position) const;
     using Page = Simhi::Word::RibbonPage;
     // WordWindow.cpp
     void showFindReplace();
@@ -55,6 +63,12 @@ private:
     void buildReviewTools(Page *review);
     void buildViewTools(Page *view);
     void buildTableTools(Page *table);
+    void buildPictureTools(Page *picture);
+    // Picture tools (the picture is the single image character that is selected).
+    bool transformPicture(const std::function<QImage(const QImage &)> &transform);
+    bool resizePicture(double width, double height); // format units (pixels at 100%); <=0 keeps that side proportional
+    QImage pictureSource(const QString &resourceName) const;
+    void updatePictureTab();
     void buildFileMenu();
     void buildNavigation();
     void buildTellMe();
@@ -112,7 +126,8 @@ private:
     QSlider *zoomSlider_ = nullptr;
     int zoomPercent_ = 100;
     int pageTotal_ = 1;
-    int tablePageIndex_ = -1;
+    int tablePageIndex_ = -1, picturePageIndex_ = -1;
+    double textWidthPx_ = 600; // width of the text area at 100%
     int lastRibbonTab_ = 1;
     bool darkMode_ = false;
     bool syncingFormat_ = false;

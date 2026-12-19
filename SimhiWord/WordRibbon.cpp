@@ -132,10 +132,10 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override { cellAt(e->position().toPoint()); if (r_ > 0 && c_ > 0) { const int r = r_, c = c_; menu_->close(); pick_(r, c); } }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this); p.setRenderHint(QPainter::Antialiasing, false);
-        p.setPen(QColor(0x26, 0x26, 0x26)); p.drawText(QRect(kPad, 2, width() - 2 * kPad, kHead - 2), Qt::AlignVCenter | Qt::AlignLeft, r_ > 0 ? QStringLiteral("%1 \u00D7 %2").arg(c_).arg(r_) : tr("Chèn bảng"));
+        p.setPen(iconDarkTheme() ? QColor(0xe6, 0xe6, 0xe6) : QColor(0x26, 0x26, 0x26)); p.drawText(QRect(kPad, 2, width() - 2 * kPad, kHead - 2), Qt::AlignVCenter | Qt::AlignLeft, r_ > 0 ? QStringLiteral("%1 \u00D7 %2").arg(c_).arg(r_) : tr("Chèn bảng"));
         for (int r = 0; r < kRows; ++r) for (int c = 0; c < kCols; ++c) {
             const QRect cell(kPad + c * kCell, kPad + kHead + r * kCell, kCell - 2, kCell - 2); const bool on = r < r_ && c < c_;
-            p.setPen(on ? QColor(0x2b, 0x57, 0x9a) : QColor(0xb0, 0xae, 0xac)); p.setBrush(on ? QColor(0xcf, 0xe4, 0xfa) : QColor(0xff, 0xff, 0xff)); p.drawRect(cell);
+            const bool dk = iconDarkTheme(); p.setPen(on ? (dk ? QColor(0x7f, 0xb2, 0xff) : QColor(0x2b, 0x57, 0x9a)) : (dk ? QColor(0x5a, 0x60, 0x6b) : QColor(0xb0, 0xae, 0xac))); p.setBrush(on ? (dk ? QColor(0x35, 0x50, 0x7a) : QColor(0xcf, 0xe4, 0xfa)) : (dk ? QColor(0x1f, 0x23, 0x28) : QColor(0xff, 0xff, 0xff))); p.drawRect(cell);
         }
     }
 private:
@@ -185,7 +185,7 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this); p.setRenderHint(QPainter::TextAntialiasing);
-        const bool dark = false; // the ribbon is light in every theme, whatever the system palette says
+        const bool dark = iconDarkTheme(); // follows the Word dark mode, never the system palette
         p.setPen(isChecked() ? QColor(0x2b, 0x57, 0x9a) : (underMouse() ? QColor(0xc8, 0xc6, 0xc4) : Qt::transparent));
         p.setBrush(isChecked() ? QColor(dark ? 0x2d4a6e : 0xcfe4fa) : (underMouse() ? QColor(dark ? 0x3a3a3a : 0xedebe9) : Qt::transparent)); p.drawRect(rect().adjusted(1, 1, -2, -2));
         p.setFont(font_); p.setPen(color_.lightness() < 100 && dark ? QColor(0xe6e6e6) : color_); p.drawText(QRect(2, 6, width() - 4, 28), Qt::AlignCenter, QStringLiteral("AaBbCc"));

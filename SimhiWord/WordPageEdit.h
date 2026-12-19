@@ -1,7 +1,9 @@
 #pragma once
 #include <QColor>
 #include <QImage>
+#include <QTextCursor>
 #include <QTextEdit>
+#include <QTextImageFormat>
 
 // A QTextEdit that lays its document out on real pages, like Word's Print Layout: the document
 // is paginated at the page height (honouring page-break paragraphs), the top/bottom page margins
@@ -24,11 +26,21 @@ public:
     int pages() const;                // pages the text occupies (at least 1)
     double pageHeightPx() const;      // height of one page on screen
     double pageWidthPx() const;
+    // The picture currently selected (one image character), its format and its rectangle in viewport pixels.
+    bool selectedImage(QTextCursor *cursor = nullptr, QTextImageFormat *format = nullptr, QRectF *rect = nullptr) const;
+    // Resizes the selected picture to this width (format units, i.e. pixels at 100%), keeping its proportions.
+    bool resizeSelectedImage(double width);
 protected:
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
 private:
     void applyLayout();
+    bool imageRectAt(int position, QRectF *rect) const;
+    int handleAt(const QPointF &position) const;   // 0 none, 1 NW, 2 NE, 3 SE, 4 SW
+    int dragHandle_ = 0, dragSteps_ = 0; QPointF dragStart_; double dragWidth0_ = 0, dragRatio_ = 1;
     Geometry g_;
     QImage dpiDevice_{1, 1, QImage::Format_ARGB32};
     QString header_, footer_;

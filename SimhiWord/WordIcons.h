@@ -10,4 +10,8 @@ namespace Simhi::Word {
 // highlight buttons.
 QIcon ribbonIcon(const QString &id, const QColor &accent = QColor());
 
+// Dark palette for every icon (they render on demand, so a repaint is enough after switching).
+void setIconDarkTheme(bool dark);
+bool iconDarkTheme();
+
 } // namespace Simhi::Word

@@ -1,4 +1,7 @@
 #include "SimhiWord/WordIcons.h"
+#include <QHash>
+#include <QIconEngine>
+#include <QImage>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
@@ -9,9 +12,18 @@
 namespace Simhi::Word {
 namespace {
 
-const QColor kInk(0x3b, 0x3a, 0x39), kBlue(0x2b, 0x57, 0x9a), kSky(0x5b, 0x9b, 0xd5), kRed(0xc4, 0x31, 0x4b),
+// Palette of the icons; switched by setIconDarkTheme() so the same drawing code serves the light and dark ribbon.
+QColor kInk(0x3b, 0x3a, 0x39), kBlue(0x2b, 0x57, 0x9a), kSky(0x5b, 0x9b, 0xd5), kRed(0xc4, 0x31, 0x4b),
     kYellow(0xff, 0xd3, 0x35), kGreen(0x10, 0x7c, 0x41), kGray(0xa1, 0x9f, 0x9d), kPaper(0xff, 0xff, 0xff), kPale(0xdc, 0xe9, 0xf7),
     kOrange(0xd8, 0x3b, 0x01);
+bool gDark = false;
+void loadPalette(bool dark) {
+    gDark = dark;
+    if (dark) { kInk = QColor(0xe4, 0xe4, 0xe4); kBlue = QColor(0x7f, 0xb2, 0xff); kSky = QColor(0x8c, 0xc2, 0xee); kRed = QColor(0xff, 0x6b, 0x81); kGreen = QColor(0x4c, 0xc3, 0x8a);
+                kGray = QColor(0x8a, 0x88, 0x86); kPaper = QColor(0x3a, 0x3f, 0x47); kPale = QColor(0x2f, 0x4a, 0x6d); kOrange = QColor(0xff, 0x8a, 0x4c); }
+    else { kInk = QColor(0x3b, 0x3a, 0x39); kBlue = QColor(0x2b, 0x57, 0x9a); kSky = QColor(0x5b, 0x9b, 0xd5); kRed = QColor(0xc4, 0x31, 0x4b); kGreen = QColor(0x10, 0x7c, 0x41);
+           kGray = QColor(0xa1, 0x9f, 0x9d); kPaper = QColor(0xff, 0xff, 0xff); kPale = QColor(0xdc, 0xe9, 0xf7); kOrange = QColor(0xd8, 0x3b, 0x01); }
+}
 
 struct Canvas {
     QPainter &p;
@@ -42,6 +54,29 @@ struct Canvas {
 bool draw(Canvas &c, const QString &id, const QColor &accent) {
     auto &p = c.p;
     const QColor acc = accent.isValid() ? accent : kRed;
+    // Picture tools: a small picture glyph plus a modifier.
+    const auto picture = [&](double x, double y, double w, double h, bool gray = false) {
+        c.sheet(x, y, w, h, kBlue); c.fill(gray ? kGray : kGreen); QPolygonF m; m << QPointF(x + w * 0.1, y + h * 0.88) << QPointF(x + w * 0.38, y + h * 0.5) << QPointF(x + w * 0.58, y + h * 0.74) << QPointF(x + w * 0.72, y + h * 0.6) << QPointF(x + w * 0.92, y + h * 0.88); p.drawPolygon(m);
+        c.fill(gray ? kGray : kYellow); p.drawEllipse(QPointF(x + w * 0.75, y + h * 0.28), w * 0.1, w * 0.1);
+    };
+    if (id.startsWith(QLatin1String("wordImg"))) {
+        if (id == "wordImgRotateLeft" || id == "wordImgRotateRight") {
+            const bool left = id == "wordImgRotateLeft"; picture(7, 11, 18, 17);
+            c.pen(kBlue, 2.2); p.drawArc(QRectF(5, 1, 22, 16), left ? 20 * 16 : 40 * 16, left ? 130 * 16 : 130 * 16);
+            c.arrow(left ? 8 : 24, 5.5, left ? 8 : 24, 9.5, kBlue, 2.2);
+        } else if (id == "wordImgRotate") { p.save(); p.translate(16, 16); p.rotate(-18); p.translate(-16, -16); picture(6, 7, 20, 18); p.restore(); c.arrow(26, 4, 29, 11, kBlue, 2);
+        } else if (id == "wordImgFlipH") { picture(2, 8, 11, 16); picture(19, 8, 11, 16); p.setPen(QPen(kBlue, 1.6, Qt::DashLine)); p.drawLine(QPointF(16, 3), QPointF(16, 29));
+        } else if (id == "wordImgFlipV") { picture(8, 2, 16, 11); picture(8, 19, 16, 11); p.setPen(QPen(kBlue, 1.6, Qt::DashLine)); p.drawLine(QPointF(3, 16), QPointF(29, 16));
+        } else if (id == "wordImgSize") { picture(5, 9, 18, 18); c.arrow(20, 12, 29, 3, kBlue, 2); c.arrow(12, 20, 3, 29, kBlue, 2); c.arrow(20, 12, 28.9, 3, kBlue, 2);
+        } else if (id == "wordImgReset") { picture(3, 5, 26, 22); c.text("1:1", QRectF(3, 14, 26, 14), 11, true, kPaper); p.setPen(Qt::NoPen);
+        } else if (id == "wordImgFit") { picture(6, 4, 20, 14); c.arrow(4, 25, 28, 25, kBlue, 2); c.arrow(28, 25, 4, 25, kBlue, 2);
+        } else if (id == "wordImgCrop") { c.pen(kBlue, 2.6); p.drawLine(QPointF(9, 2), QPointF(9, 23)); p.drawLine(QPointF(9, 23), QPointF(30, 23)); p.drawLine(QPointF(2, 9), QPointF(23, 9)); p.drawLine(QPointF(23, 9), QPointF(23, 30));
+        } else if (id == "wordImgGray") { picture(4, 5, 24, 22, true);
+        } else if (id == "wordImgInvert") { c.pen(kBlue, 2.2); p.setBrush(kPaper); p.drawEllipse(QPointF(16, 16), 11, 11); c.fill(kBlue); QPainterPath half; half.moveTo(16, 5); half.arcTo(QRectF(5, 5, 22, 22), 90, -180); half.closeSubpath(); p.drawPath(half);
+        } else if (id == "wordImgDelete") { picture(4, 5, 22, 20); c.pen(kRed, 3); p.drawLine(QPointF(18, 18), QPointF(29, 29)); p.drawLine(QPointF(29, 18), QPointF(18, 29));
+        } else return false;
+        return true;
+    }
     if (id == "wordSave") {
         c.fill(kBlue); p.drawRoundedRect(QRectF(5, 5, 22, 22), 2.5, 2.5);
         c.fill(kPaper); p.drawRect(QRectF(10, 5, 12, 8)); p.drawRect(QRectF(9, 17, 14, 10));
@@ -163,8 +198,7 @@ bool draw(Canvas &c, const QString &id, const QColor &accent) {
     return true;
 }
 
-QPixmap render(const QString &id, int logical, const QColor &accent) {
-    const qreal dpr = 2.0;
+QPixmap render(const QString &id, int logical, const QColor &accent, qreal dpr = 2.0) {
     QPixmap pm(QSize(logical, logical) * dpr); pm.setDevicePixelRatio(dpr); pm.fill(Qt::transparent);
     QPainter p(&pm); p.setRenderHint(QPainter::Antialiasing, true); p.setRenderHint(QPainter::TextAntialiasing, true);
     p.scale(logical / 32.0, logical / 32.0);
@@ -175,14 +209,44 @@ QPixmap render(const QString &id, int logical, const QColor &accent) {
 
 } // namespace
 
-QIcon ribbonIcon(const QString &id, const QColor &accent) {
-    QIcon icon;
-    for (const int size : {16, 24, 32}) {
-        const QPixmap pm = render(id, size, accent);
-        if (pm.isNull()) return {};
-        icon.addPixmap(pm);
+namespace {
+// Renders on demand with the current palette, so toggling the theme only needs a repaint.
+class ThemedIconEngine : public QIconEngine {
+public:
+    ThemedIconEngine(QString id, QColor accent) : id_(std::move(id)), accent_(std::move(accent)) {}
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override {
+        const qreal dpr = painter->device() ? painter->device()->devicePixelRatio() : 1.0;
+        painter->drawPixmap(rect, pixmap(rect.size() * dpr, mode, state));
     }
-    return icon;
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State) override {
+        const int logical = qMax(8, qMin(size.width(), size.height()));
+        const QString key = QStringLiteral("%1|%2|%3|%4").arg(logical).arg(gDark).arg(int(mode == QIcon::Disabled)).arg(accent_.isValid() ? accent_.name() : QString());
+        if (const auto it = cache_.constFind(key); it != cache_.constEnd()) return *it;
+        const bool wasDark = gDark; (void)wasDark;
+        QPixmap pm = render(id_, logical, accent_, 1.0); // exactly `size` device pixels: QIcon sets the pixel ratio itself
+        if (mode == QIcon::Disabled && !pm.isNull()) {
+            QImage img = pm.toImage().convertToFormat(QImage::Format_ARGB32); 
+            for (int y = 0; y < img.height(); ++y) { auto *line = reinterpret_cast<QRgb *>(img.scanLine(y)); for (int x = 0; x < img.width(); ++x) { const int g = qGray(line[x]); line[x] = qRgba(g, g, g, qAlpha(line[x]) * 2 / 5); } }
+            pm = QPixmap::fromImage(img);
+        }
+        if (cache_.size() > 64) cache_.clear();
+        cache_.insert(key, pm);
+        return pm;
+    }
+    QSize actualSize(const QSize &size, QIcon::Mode, QIcon::State) override { return size; }
+    QIconEngine *clone() const override { return new ThemedIconEngine(id_, accent_); }
+    QString key() const override { return QStringLiteral("simhiRibbon"); }
+private:
+    QString id_; QColor accent_; QHash<QString, QPixmap> cache_;
+};
+} // namespace
+
+void setIconDarkTheme(bool dark) { loadPalette(dark); }
+bool iconDarkTheme() { return gDark; }
+
+QIcon ribbonIcon(const QString &id, const QColor &accent) {
+    if (render(id, 16, accent).isNull()) return {};
+    return QIcon(new ThemedIconEngine(id, accent));
 }
 
 } // namespace Simhi::Word

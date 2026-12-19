@@ -1,7 +1,10 @@
 #include "SimhiWord/WordAutoSave.h"
 #include "SimhiWord/WordDocx.h"
 #include "SimhiWord/WordDocument.h"
+#include "SimhiWord/WordImage.h"
+#include "SimhiWord/WordIcons.h"
 #include "SimhiWord/WordPageEdit.h"
+#include "SimhiWord/WordTitleBar.h"
 #include "SimhiWord/WordSpellCheck.h"
 #include "SimhiWord/WordTools.h"
 #include "SimhiWord/WordWindow.h"
@@ -9,6 +12,7 @@
 #include <QCheckBox>
 #include <QCompleter>
 #include <QTabWidget>
+#include <QToolButton>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QFile>
@@ -399,6 +403,61 @@ private slots:
         // The caret's page drives "Trang N / M".
         edit->moveCursor(QTextCursor::End); QTRY_VERIFY(window.pageLabel_->text().startsWith(QStringLiteral("Trang %1 /").arg(paged->pages())));
         edit->moveCursor(QTextCursor::Start); QTRY_VERIFY(window.pageLabel_->text().startsWith(QStringLiteral("Trang 1 /")));
+    }
+    void pictureTransforms() {
+        QImage img(40, 20, QImage::Format_ARGB32); img.fill(Qt::transparent); img.setPixelColor(0, 0, Qt::red); img.setPixelColor(39, 19, Qt::blue);
+        const QImage r90 = Simhi::Word::rotateImage(img, 90); QCOMPARE(r90.size(), QSize(20, 40)); QCOMPARE(r90.pixelColor(19, 0), QColor(Qt::red));
+        QCOMPARE(Simhi::Word::rotateImage(img, 270).size(), QSize(20, 40)); QCOMPARE(Simhi::Word::rotateImage(img, 180).pixelColor(39, 19), QColor(Qt::red));
+        QVERIFY(Simhi::Word::rotateImage(img, 45).width() > 40); QCOMPARE(Simhi::Word::rotateImage(img, 360).size(), img.size());
+        QCOMPARE(Simhi::Word::flipImage(img, true, false).pixelColor(39, 0), QColor(Qt::red)); QCOMPARE(Simhi::Word::flipImage(img, false, true).pixelColor(0, 19), QColor(Qt::red));
+        QCOMPARE(Simhi::Word::cropImage(img, 0.25, 0.5, 0.25, 0).size(), QSize(20, 10)); QVERIFY(Simhi::Word::cropImage(img, 0.9, 0.9, 0.9, 0.9).width() >= 1);
+        QCOMPARE(qRed(Simhi::Word::grayscaleImage(img).pixel(0, 0)), qGray(255, 0, 0)); QCOMPARE(Simhi::Word::invertImage(img).pixelColor(0, 0), QColor(0, 255, 255));
+        QVERIFY(Simhi::Word::rotateImage(QImage(), 90).isNull());
+    }
+    void pictureTools() {
+        TestWindow window; window.show(); auto edit = window.findChild<QTextEdit *>("wordEditor");
+        QImage img(60, 30, QImage::Format_ARGB32); img.fill(Qt::green); img.setPixelColor(0, 0, Qt::red);
+        const QString name = QStringLiteral("simhi-image:/test.png"); edit->document()->addResource(QTextDocument::ImageResource, QUrl(name), img);
+        QTextImageFormat f; f.setName(name); f.setWidth(120); f.setHeight(60); edit->setPlainText(QStringLiteral("trước ")); edit->moveCursor(QTextCursor::End); edit->textCursor().insertImage(f); edit->textCursor().insertText(QStringLiteral(" sau"));
+        QVERIFY(!window.ribbon_->isTabVisible(window.picturePageIndex_));
+        const auto select = [&] { QTextCursor c(edit->document()); c.setPosition(edit->document()->toPlainText().indexOf(QChar::ObjectReplacementCharacter)); c.setPosition(c.position() + 1, QTextCursor::KeepAnchor); edit->setTextCursor(c); };
+        const auto format = [&] { QTextCursor c; QTextImageFormat g; window.pageEdit_->selectedImage(&c, &g); return g; };
+        select(); QVERIFY(window.ribbon_->isTabVisible(window.picturePageIndex_)); QCOMPARE(window.ribbon_->currentIndex(), window.picturePageIndex_);
+        // Rotate 90 swaps width and height and registers a new bitmap; undo brings the old one back.
+        const QString before = format().name();
+        window.findChild<QAction *>("wordImgRotateRight")->trigger();
+        QCOMPARE(format().width(), 60.0); QCOMPARE(format().height(), 120.0); QVERIFY(format().name() != before);
+        QCOMPARE(window.pictureSource(format().name()).size(), QSize(30, 60));
+        edit->undo(); select(); QCOMPARE(format().name(), before); QCOMPARE(format().width(), 120.0);
+        // Resizing keeps proportions; flip and the colour tools change the bitmap but not the size.
+        QVERIFY(window.resizePicture(240, 0)); QCOMPARE(format().height(), 120.0);
+        window.findChild<QAction *>("wordImgFlipH")->trigger(); QCOMPARE(format().width(), 240.0);
+        QCOMPARE(window.pictureSource(format().name()).pixelColor(59, 0), QColor(Qt::red));
+        window.findChild<QAction *>("wordImgGray")->trigger(); QCOMPARE(window.pictureSource(format().name()).pixelColor(59, 0), QColor(qGray(255, 0, 0), qGray(255, 0, 0), qGray(255, 0, 0)));
+        window.findChild<QAction *>("wordImgReset")->trigger(); QCOMPARE(format().width(), 60.0);
+        window.findChild<QAction *>("wordImgFit")->trigger(); QVERIFY(format().width() > 400);
+        // The corner handle resizes with the mouse, in one undo step.
+        window.resizePicture(100, 0); QRectF rect; QVERIFY(window.pageEdit_->selectedImage(nullptr, nullptr, &rect)); QVERIFY(rect.width() > 90 && rect.width() < 110);
+        const QPoint corner = rect.bottomRight().toPoint(); QTest::mousePress(edit->viewport(), Qt::LeftButton, {}, corner); QTest::mouseMove(edit->viewport(), corner + QPoint(30, 0)); QTest::mouseMove(edit->viewport(), corner + QPoint(50, 0)); QTest::mouseRelease(edit->viewport(), Qt::LeftButton, {}, corner + QPoint(50, 0));
+        QVERIFY(qAbs(format().width() - 150) < 1.5); const double after = format().width(); edit->undo(); select(); QVERIFY(format().width() < after - 20);
+        // Clicking away hides the picture tab; deleting removes the character.
+        edit->moveCursor(QTextCursor::Start); QVERIFY(!window.ribbon_->isTabVisible(window.picturePageIndex_));
+        select(); window.findChild<QAction *>("wordImgDelete")->trigger(); QVERIFY(!edit->document()->toPlainText().contains(QChar::ObjectReplacementCharacter));
+        // Transforming with no picture selected does nothing.
+        QVERIFY(!window.transformPicture([](const QImage &i) { return i; }));
+    }
+    void customTitleBarAndDarkTheme() {
+        TestWindow window; window.show();
+        QVERIFY(window.windowFlags() & Qt::FramelessWindowHint);
+        auto bar = static_cast<WordTitleBar *>(window.titleBar_); QVERIFY(bar->minimizeButton() && bar->maximizeButton() && bar->closeButton());
+        QVERIFY(window.findChild<QToolButton *>("qatButton")->parentWidget()->parentWidget() == bar);
+        QCOMPARE(window.contentsMargins().left(), 5);
+        // Dark mode reaches the ribbon, the menus and the icons, not just the page.
+        const bool lightIcons = !Simhi::Word::iconDarkTheme();
+        QVERIFY(lightIcons); window.findChild<QAction *>("wordDarkMode")->trigger();
+        QVERIFY(Simhi::Word::iconDarkTheme()); QVERIFY(window.styleSheet().contains("#2b2f36")); QVERIFY(window.styleSheet().contains("QPushButton"));
+        window.findChild<QAction *>("wordDarkMode")->trigger();
+        QVERIFY(!Simhi::Word::iconDarkTheme()); QVERIFY(window.styleSheet().contains("#f3f3f3")); QVERIFY(!window.styleSheet().contains("QPushButton {"));
     }
     void autoSaveAndRecovery() {
         QTemporaryDir dir;
