@@ -11,7 +11,7 @@ add_library(simhi_core Core/FileIO.cpp Core/Csv.cpp Core/Zip.cpp)
 target_include_directories(simhi_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(simhi_core PUBLIC Qt6::Core ZLIB::ZLIB)
 
-add_library(simhi_word Shared/EditorWindow.cpp SimhiWord/WordWindow.cpp SimhiWord/WordFeatures.cpp SimhiWord/WordDocument.cpp SimhiWord/WordTools.cpp SimhiWord/WordDocx.cpp SimhiWord/WordAutoSave.cpp SimhiWord/WordSpellCheck.cpp SimhiWord/WordRuler.cpp SimhiWord/WordIcons.cpp)
+add_library(simhi_word Shared/EditorWindow.cpp SimhiWord/WordWindow.cpp SimhiWord/WordFeatures.cpp SimhiWord/WordDocument.cpp SimhiWord/WordTools.cpp SimhiWord/WordDocx.cpp SimhiWord/WordAutoSave.cpp SimhiWord/WordSpellCheck.cpp SimhiWord/WordRuler.cpp SimhiWord/WordIcons.cpp SimhiWord/WordRibbon.cpp SimhiWord/WordPageEdit.cpp)
 target_link_libraries(simhi_word PUBLIC simhi_core Qt6::Widgets Qt6::PrintSupport Qt6::Sql)
 
 add_executable(simhi-office

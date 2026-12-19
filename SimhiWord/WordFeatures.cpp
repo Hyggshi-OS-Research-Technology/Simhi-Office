@@ -1,6 +1,7 @@
 #include "SimhiWord/WordWindow.h"
 #include "SimhiWord/WordDocx.h"
 #include "SimhiWord/WordDocument.h"
+#include "SimhiWord/WordPageEdit.h"
 #include "SimhiWord/WordRuler.h"
 #include "Core/Csv.h"
 #include "Core/FileIO.h"
@@ -46,7 +47,21 @@
 #include <QTextOption>
 #include <QTextTable>
 #include <QTimer>
-#include <QToolBar>
+#include <QActionGroup>
+#include <QCompleter>
+#include <QDoubleValidator>
+#include <QFontComboBox>
+#include <QLineEdit>
+#include <QImageReader>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QUrl>
+#include <QUuid>
+#include <QWheelEvent>
+#include <QtMath>
+#include "SimhiWord/WordPageEdit.h"
+#include "SimhiWord/WordRibbon.h"
+#include "SimhiWord/WordIcons.h"
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -76,7 +91,14 @@ void WordWindow::applyPainter(bool force) {
     mapCharFormats(cursor, [source](QTextCharFormat &f) { if (!f.isImageFormat()) f.merge(source); });
 }
 bool WordWindow::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == editor_->viewport() && event->type() == QEvent::MouseButtonRelease) applyPainter(true);
+    if (watched == this && event->type() == QEvent::WindowTitleChange && titleLabel_) titleLabel_->setText(windowTitle());
+    if (watched == editor_->viewport()) {
+        if (event->type() == QEvent::MouseButtonRelease) applyPainter(true);
+        if (event->type() == QEvent::Wheel && (static_cast<QWheelEvent *>(event)->modifiers() & Qt::ControlModifier)) {
+            setZoomPercent(zoomPercent_ + (static_cast<QWheelEvent *>(event)->angleDelta().y() > 0 ? 10 : -10)); return true;
+        }
+    }
+    if (scroll_ && watched == scroll_->viewport() && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) positionRuler();
     return EditorWindow::eventFilter(watched, event);
 }
 
@@ -95,20 +117,54 @@ void WordWindow::setSettings(const DocumentSettings &settings) {
 }
 
 // ---------------------------------------------------------------- Home
-void WordWindow::buildHomeTools(QToolBar *home) {
-    home->addSeparator();
-    auto sub = addTool(home, tr("x₂"), "wordSubscript"); sub->setCheckable(true); sub->setToolTip(tr("Chỉ số dưới"));
-    auto sup = addTool(home, tr("x²"), "wordSuperscript"); sup->setCheckable(true); sup->setToolTip(tr("Chỉ số trên"));
-    connect(sub, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setVerticalAlignment(on ? QTextCharFormat::AlignSubScript : QTextCharFormat::AlignNormal); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
-    connect(sup, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setVerticalAlignment(on ? QTextCharFormat::AlignSuperScript : QTextCharFormat::AlignNormal); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
-    auto highlight = addTool(home, tr("Tô sáng"), "wordHighlight"); highlight->setCheckable(true);
-    connect(highlight, &QAction::triggered, this, [this](bool on) { modifySelectionFormat([on](QTextCharFormat &f) { if (on) f.setBackground(QColor(QStringLiteral("#fff176"))); else f.clearBackground(); }); });
-    connect(editor_, &QTextEdit::currentCharFormatChanged, this, [sub, sup, highlight](const QTextCharFormat &f) {
-        sub->setChecked(f.verticalAlignment() == QTextCharFormat::AlignSubScript); sup->setChecked(f.verticalAlignment() == QTextCharFormat::AlignSuperScript);
-        highlight->setChecked(f.hasProperty(QTextFormat::BackgroundBrush));
+void WordWindow::applyFontSize(double points) {
+    if (points < 1 || points > 400 || syncingFormat_) return;
+    if (qFuzzyCompare(editor_->currentCharFormat().fontPointSize() + 1, points + 1)) return;
+    QTextCharFormat f; f.setFontPointSize(points); editor_->mergeCurrentCharFormat(f); editor_->setFocus();
+}
+void WordWindow::setTextColorValue(const QColor &color) {
+    textColor_ = color; if (colorAction_) colorAction_->setIcon(ribbonIcon("wordColor", color));
+    modifySelectionFormat([color](QTextCharFormat &f) { f.setForeground(color); });
+}
+void WordWindow::setHighlightColorValue(const QColor &color) {
+    highlightColor_ = color; if (highlightAction_) highlightAction_->setIcon(ribbonIcon("wordHighlight", color));
+    modifySelectionFormat([color](QTextCharFormat &f) { f.setBackground(color); });
+}
+void WordWindow::buildHomeTools(Page *home) {
+    // --- Clipboard
+    auto clip = home->addGroup(tr("Bảng tạm"));
+    auto paste = addTool(tr("Dán"), "wordPaste"); connect(paste, &QAction::triggered, editor_, &QTextEdit::paste);
+    auto cut = addTool(tr("Cắt"), "wordCut"); connect(cut, &QAction::triggered, editor_, &QTextEdit::cut);
+    auto copy = addTool(tr("Sao chép"), "wordCopy"); connect(copy, &QAction::triggered, editor_, &QTextEdit::copy);
+    cut->setEnabled(false); copy->setEnabled(false);
+    connect(editor_, &QTextEdit::copyAvailable, cut, &QAction::setEnabled); connect(editor_, &QTextEdit::copyAvailable, copy, &QAction::setEnabled);
+    painterAction_ = addTool(tr("Cọ định dạng"), "wordFormatPainter"); painterAction_->setCheckable(true);
+    painterAction_->setToolTip(tr("Sao chép định dạng ký tự, rồi chọn văn bản cần áp dụng"));
+    connect(painterAction_, &QAction::triggered, this, [this](bool on) {
+        if (on) { painterFormat_ = editor_->currentCharFormat(); statusBar()->showMessage(tr("Chọn văn bản cần áp dụng định dạng."), 5000); } else painterFormat_.reset();
     });
-    auto caseButton = new QToolButton(home); caseButton->setText(tr("Aa")); caseButton->setToolTip(tr("Đổi hoa/thường")); caseButton->setPopupMode(QToolButton::InstantPopup);
-    auto caseMenu = new QMenu(caseButton); caseButton->setMenu(caseMenu); home->addWidget(caseButton);
+    clip->addLarge(paste);
+    auto clipCol = clip->addBlock(); clip->addSmall(clipCol, cut, true); clip->addSmall(clipCol, copy, true); clip->addSmall(clipCol, painterAction_, true);
+
+    // --- Font
+    auto fontGroup = home->addGroup(tr("Phông chữ"));
+    auto fontBlock = fontGroup->addBlock();
+    auto row1 = fontGroup->addRow(fontBlock);
+    fontBox_ = new QFontComboBox(fontGroup); fontBox_->setObjectName("wordFontFamily"); fontBox_->setToolTip(tr("Phông chữ")); fontBox_->setFixedSize(150, 24); row1->addWidget(fontBox_);
+    fontSize_ = new QComboBox(fontGroup); fontSize_->setObjectName("wordFontSize"); fontSize_->setToolTip(tr("Cỡ chữ")); fontSize_->setEditable(true); fontSize_->setFixedSize(52, 24); fontSize_->setInsertPolicy(QComboBox::NoInsert);
+    for (const int s : {8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72}) fontSize_->addItem(QString::number(s));
+    fontSize_->lineEdit()->setValidator(new QDoubleValidator(1, 400, 1, fontSize_)); fontSize_->setCurrentText(QStringLiteral("12")); row1->addWidget(fontSize_);
+    auto grow = addTool(tr("Tăng cỡ chữ"), "wordGrow"); auto shrink = addTool(tr("Giảm cỡ chữ"), "wordShrink");
+    const auto stepSize = [this](int direction) {
+        static const QList<double> steps{8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72};
+        double current = editor_->currentCharFormat().fontPointSize(); if (current <= 0) current = fontSize_->currentText().toDouble();
+        double next = current + direction;
+        if (direction > 0) { for (double s : steps) if (s > current) { next = s; break; } } else { for (int i = steps.size() - 1; i >= 0; --i) if (steps[i] < current) { next = steps[i]; break; } }
+        applyFontSize(qBound(1.0, next, 400.0));
+    };
+    connect(grow, &QAction::triggered, this, [stepSize] { stepSize(1); }); connect(shrink, &QAction::triggered, this, [stepSize] { stepSize(-1); });
+    fontGroup->addSmall(row1, grow, false); fontGroup->addSmall(row1, shrink, false);
+    auto caseMenu = new QMenu(fontGroup);
     const auto addCase = [this, caseMenu](const QString &text, const char *id, CaseMode mode) {
         auto action = caseMenu->addAction(text); action->setObjectName(QLatin1String(id));
         connect(action, &QAction::triggered, this, [this, mode] {
@@ -119,29 +175,92 @@ void WordWindow::buildHomeTools(QToolBar *home) {
     };
     addCase(tr("CHỮ HOA"), "wordCaseUpper", CaseMode::Upper); addCase(tr("chữ thường"), "wordCaseLower", CaseMode::Lower);
     addCase(tr("Viết Hoa Từng Từ"), "wordCaseTitle", CaseMode::Title); addCase(tr("Viết hoa đầu câu"), "wordCaseSentence", CaseMode::Sentence);
-    auto clear = addTool(home, tr("Xóa định dạng"), "wordClearFormat");
-    connect(clear, &QAction::triggered, this, [this] { clearFormatting(editor_->textCursor()); editor_->setFocus(); });
-    painterAction_ = addTool(home, tr("Cọ định dạng"), "wordFormatPainter"); painterAction_->setCheckable(true);
-    painterAction_->setToolTip(tr("Sao chép định dạng ký tự, rồi chọn văn bản cần áp dụng"));
-    connect(painterAction_, &QAction::triggered, this, [this](bool on) {
-        if (on) { painterFormat_ = editor_->currentCharFormat(); statusBar()->showMessage(tr("Chọn văn bản cần áp dụng định dạng."), 5000); } else painterFormat_.reset();
+    fontGroup->addSmallMenu(row1, tr("Đổi hoa/thường"), ribbonIcon("wordCase"), caseMenu, false);
+    auto clear = addTool(tr("Xóa định dạng"), "wordClearFormat"); connect(clear, &QAction::triggered, this, [this] { clearFormatting(editor_->textCursor()); editor_->setFocus(); });
+    fontGroup->addSmall(row1, clear, false);
+
+    auto row2 = fontGroup->addRow(fontBlock);
+    auto bold = addTool(tr("Đậm"), "wordBold", QKeySequence::Bold); auto italic = addTool(tr("Nghiêng"), "wordItalic", QKeySequence::Italic);
+    auto underline = addTool(tr("Gạch chân"), "wordUnderline", QKeySequence::Underline); auto strike = addTool(tr("Gạch ngang"), "wordStrike");
+    auto sub = addTool(tr("Chỉ số dưới"), "wordSubscript"); auto sup = addTool(tr("Chỉ số trên"), "wordSuperscript");
+    for (auto a : {bold, italic, underline, strike, sub, sup}) a->setCheckable(true);
+    connect(bold, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setFontWeight(on ? QFont::Bold : QFont::Normal); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
+    connect(italic, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setFontItalic(on); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
+    connect(underline, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setFontUnderline(on); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
+    connect(strike, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setFontStrikeOut(on); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
+    connect(sub, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setVerticalAlignment(on ? QTextCharFormat::AlignSubScript : QTextCharFormat::AlignNormal); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
+    connect(sup, &QAction::triggered, this, [this](bool on) { QTextCharFormat f; f.setVerticalAlignment(on ? QTextCharFormat::AlignSuperScript : QTextCharFormat::AlignNormal); editor_->mergeCurrentCharFormat(f); editor_->setFocus(); });
+    for (auto a : {bold, italic, underline, strike, sub, sup}) fontGroup->addSmall(row2, a, false);
+    highlightAction_ = addTool(tr("Tô sáng"), "wordHighlight"); highlightAction_->setCheckable(true); highlightAction_->setIcon(ribbonIcon("wordHighlight", highlightColor_));
+    connect(highlightAction_, &QAction::triggered, this, [this](bool on) { modifySelectionFormat([this, on](QTextCharFormat &f) { if (on) f.setBackground(highlightColor_); else f.clearBackground(); }); });
+    auto highlightMenu = makeColorMenu(fontGroup, [this](const QColor &c) { setHighlightColorValue(c); if (highlightAction_) { QSignalBlocker b(highlightAction_); highlightAction_->setChecked(true); } },
+                                       tr("Không tô"), [this] { modifySelectionFormat([](QTextCharFormat &f) { f.clearBackground(); }); if (highlightAction_) { QSignalBlocker b(highlightAction_); highlightAction_->setChecked(false); } });
+    fontGroup->addSmall(row2, highlightAction_, false, highlightMenu);
+    colorAction_ = addTool(tr("Màu chữ"), "wordColor"); colorAction_->setIcon(ribbonIcon("wordColor", textColor_));
+    connect(colorAction_, &QAction::triggered, this, [this] { setTextColorValue(textColor_); });
+    auto colorMenu = makeColorMenu(fontGroup, [this](const QColor &c) { setTextColorValue(c); }, tr("Tự động"), [this] { modifySelectionFormat([](QTextCharFormat &f) { f.clearForeground(); }); });
+    fontGroup->addSmall(row2, colorAction_, false, colorMenu);
+
+    connect(fontBox_, &QFontComboBox::currentFontChanged, this, [this](const QFont &f) { if (syncingFormat_) return; QTextCharFormat fmt; fmt.setFontFamilies({f.family()}); editor_->mergeCurrentCharFormat(fmt); editor_->setFocus(); });
+    connect(fontSize_, &QComboBox::activated, this, [this] { applyFontSize(fontSize_->currentText().toDouble()); });
+    connect(fontSize_->lineEdit(), &QLineEdit::returnPressed, this, [this] { applyFontSize(fontSize_->currentText().toDouble()); });
+    connect(editor_, &QTextEdit::currentCharFormatChanged, this, [=](const QTextCharFormat &f) {
+        syncingFormat_ = true;
+        bold->setChecked(f.fontWeight() >= QFont::Bold); italic->setChecked(f.fontItalic()); underline->setChecked(f.fontUnderline()); strike->setChecked(f.fontStrikeOut());
+        sub->setChecked(f.verticalAlignment() == QTextCharFormat::AlignSubScript); sup->setChecked(f.verticalAlignment() == QTextCharFormat::AlignSuperScript);
+        highlightAction_->setChecked(f.hasProperty(QTextFormat::BackgroundBrush));
+        { QSignalBlocker b1(fontBox_), b2(fontSize_); fontBox_->setCurrentFont(f.font()); if (f.fontPointSize() > 0) fontSize_->setCurrentText(QString::number(f.fontPointSize(), 'g', 4)); }
+        syncingFormat_ = false;
     });
-    home->addSeparator();
-    auto less = addTool(home, tr("⇤ Thụt lề"), "wordIndentLess"); auto more = addTool(home, tr("⇥ Thụt lề"), "wordIndentMore");
+
+    // --- Paragraph
+    auto para = home->addGroup(tr("Đoạn văn"));
+    auto paraBlock = para->addBlock();
+    auto p1 = para->addRow(paraBlock);
+    auto bullets = addTool(tr("Danh sách dấu đầu dòng"), "wordBullets"); auto numbered = addTool(tr("Danh sách đánh số"), "wordNumbered");
+    connect(bullets, &QAction::triggered, this, [this] { editor_->textCursor().createList(QTextListFormat::ListDisc); editor_->setFocus(); });
+    connect(numbered, &QAction::triggered, this, [this] { editor_->textCursor().createList(QTextListFormat::ListDecimal); editor_->setFocus(); });
+    auto less = addTool(tr("Giảm thụt lề"), "wordIndentLess"); auto more = addTool(tr("Tăng thụt lề"), "wordIndentMore");
     connect(less, &QAction::triggered, this, [this] { forEachSelectedBlock([](QTextCursor &c) { auto f = c.blockFormat(); f.setIndent(qMax(0, f.indent() - 1)); c.setBlockFormat(f); }); });
     connect(more, &QAction::triggered, this, [this] { forEachSelectedBlock([](QTextCursor &c) { auto f = c.blockFormat(); f.setIndent(qMin(8, f.indent() + 1)); c.setBlockFormat(f); }); });
-    auto spacing = new QToolButton(home); spacing->setText(tr("Giãn dòng")); spacing->setPopupMode(QToolButton::InstantPopup);
-    auto spacingMenu = new QMenu(spacing); spacing->setMenu(spacingMenu); home->addWidget(spacing);
+    auto marks = addTool(tr("Hiện/ẩn dấu định dạng"), "wordFormatMarks", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_8)); marks->setCheckable(true);
+    connect(marks, &QAction::triggered, this, [this](bool on) { setFormatMarks(on); });
+    for (auto a : {bullets, numbered, less, more, marks}) para->addSmall(p1, a, false);
+    auto p2 = para->addRow(paraBlock);
+    auto alignGroup = new QActionGroup(this); QList<QPair<Qt::Alignment, QAction *>> aligns;
+    const auto align = [&](const QString &name, const QString &id, Qt::Alignment alignment) {
+        auto action = addTool(name, id); action->setCheckable(true); alignGroup->addAction(action); aligns.append({alignment, action});
+        connect(action, &QAction::triggered, this, [this, alignment] { editor_->setAlignment(alignment); editor_->setFocus(); }); para->addSmall(p2, action, false);
+    };
+    align(tr("Căn trái"), "wordAlignLeft", Qt::AlignLeft); align(tr("Căn giữa"), "wordAlignCenter", Qt::AlignHCenter); align(tr("Căn phải"), "wordAlignRight", Qt::AlignRight); align(tr("Căn đều"), "wordAlignJustify", Qt::AlignJustify);
+    const auto syncAlign = [this, aligns] {
+        const auto a = editor_->alignment();
+        for (const auto &pair : aligns) pair.second->setChecked((pair.first == Qt::AlignLeft && (a & Qt::AlignLeft)) || (pair.first != Qt::AlignLeft && (a & pair.first)));
+    };
+    connect(editor_, &QTextEdit::cursorPositionChanged, this, syncAlign); syncAlign();
+    auto spacingMenu = new QMenu(para);
     for (const int percent : {100, 115, 150, 200}) {
         auto action = spacingMenu->addAction(QLocale().toString(percent / 100.0, 'f', percent == 115 ? 2 : 1)); action->setObjectName(QStringLiteral("wordLineSpacing%1").arg(percent));
         connect(action, &QAction::triggered, this, [this, percent] { forEachSelectedBlock([percent](QTextCursor &c) { auto f = c.blockFormat(); f.setLineHeight(percent, QTextBlockFormat::ProportionalHeight); c.setBlockFormat(f); }); });
     }
-    auto after = new QToolButton(home); after->setText(tr("Cách đoạn")); after->setPopupMode(QToolButton::InstantPopup);
-    auto afterMenu = new QMenu(after); after->setMenu(afterMenu); home->addWidget(after);
+    spacingMenu->addSeparator();
     for (const int points : {0, 6, 12}) {
-        auto action = afterMenu->addAction(tr("%1 pt sau đoạn").arg(points)); action->setObjectName(QStringLiteral("wordSpaceAfter%1").arg(points));
+        auto action = spacingMenu->addAction(tr("%1 pt sau đoạn").arg(points)); action->setObjectName(QStringLiteral("wordSpaceAfter%1").arg(points));
         connect(action, &QAction::triggered, this, [this, points] { forEachSelectedBlock([points](QTextCursor &c) { auto f = c.blockFormat(); f.setBottomMargin(points); c.setBlockFormat(f); }); });
     }
+    para->addSmallMenu(p2, tr("Giãn dòng và khoảng cách đoạn"), ribbonIcon("wordLineSpacing"), spacingMenu, false);
+
+    // --- Styles (the combo box is the model; the gallery is its face)
+    auto styleGroup = home->addGroup(tr("Kiểu"));
+    styles_ = new QComboBox(styleGroup); styles_->setObjectName("wordStyles"); styles_->setToolTip(tr("Kiểu đoạn")); styles_->hide();
+    styles_->addItems({tr("Văn bản thường"), tr("Tiêu đề 1"), tr("Tiêu đề 2"), tr("Tiêu đề 3"), tr("Tựa đề"), tr("Phụ đề"), tr("Trích dẫn")});
+    connect(styles_, &QComboBox::activated, this, [this](int index) { applyStyleIndex(index); editor_->setFocus(); });
+    styleGroup->addWidget(makeStyleGallery(styles_, styleGroup));
+
+    // --- Editing
+    auto editing = home->addGroup(tr("Chỉnh sửa"));
+    auto find = addTool(tr("Tìm và thay thế"), "wordFind", QKeySequence::Find); connect(find, &QAction::triggered, this, [this] { showFindReplace(); });
+    editing->addLarge(find);
 }
 
 // ---------------------------------------------------------------- Insert
@@ -167,28 +286,95 @@ void WordWindow::showSymbols() {
     }
     dialog.exec();
 }
-void WordWindow::buildInsertTools(QToolBar *insert) {
-    insert->addSeparator();
-    auto pageBreak = addTool(insert, tr("Ngắt trang"), "wordPageBreak", QKeySequence(Qt::CTRL | Qt::Key_Return)); connect(pageBreak, &QAction::triggered, this, [this] { insertPageBreak(); });
-    auto rule = addTool(insert, tr("Đường kẻ"), "wordHorizontalRule"); connect(rule, &QAction::triggered, this, [this] { editor_->textCursor().insertHtml(QStringLiteral("<hr>")); editor_->setFocus(); });
-    auto date = addTool(insert, tr("Ngày hôm nay"), "wordInsertDate");
+void WordWindow::insertTable(int rows, int columns) {
+    QTextTableFormat f; f.setBorder(1); f.setCellPadding(5); f.setCellSpacing(0); f.setWidth(QTextLength(QTextLength::PercentageLength, 100));
+    editor_->textCursor().insertTable(rows, columns, f); editor_->setFocus();
+}
+void WordWindow::buildInsertTools(Page *insert) {
+    auto pages = insert->addGroup(tr("Trang"));
+    auto pageBreak = addTool(tr("Ngắt trang"), "wordPageBreak", QKeySequence(Qt::CTRL | Qt::Key_Return)); connect(pageBreak, &QAction::triggered, this, [this] { insertPageBreak(); });
+    pages->addLarge(pageBreak);
+
+    auto tables = insert->addGroup(tr("Bảng"));
+    auto tableMenu = makeTableGridMenu(tables, [this](int rows, int cols) { insertTable(rows, cols); }, [this] {
+        bool ok = false; int rows = QInputDialog::getInt(this, tr("Chèn bảng"), tr("Số hàng:"), 3, 1, 50, 1, &ok); if (!ok) return;
+        int cols = QInputDialog::getInt(this, tr("Chèn bảng"), tr("Số cột:"), 3, 1, 20, 1, &ok); if (!ok) return;
+        insertTable(rows, cols);
+    });
+    tables->addLargeMenu(tr("Bảng"), ribbonIcon("wordInsertTable"), tableMenu);
+
+    auto illustrations = insert->addGroup(tr("Hình minh họa"));
+    auto image = addTool(tr("Ảnh"), "wordInsertImage");
+    connect(image, &QAction::triggered, this, [this] {
+        const auto path = QFileDialog::getOpenFileName(this, tr("Chèn ảnh"), {}, tr("Ảnh (*.png *.jpg *.jpeg *.bmp *.gif *.webp)")); if (path.isEmpty()) return;
+        QImageReader reader(path); reader.setAutoTransform(true); const auto dimensions = reader.size();
+        if (!dimensions.isValid() || qint64(dimensions.width()) * dimensions.height() > 40000000) { QMessageBox::warning(this, tr("Chèn ảnh"), tr("Ảnh không hợp lệ hoặc quá lớn (tối đa 40 triệu pixel).")); return; }
+        const QImage picture = reader.read(); if (picture.isNull()) { QMessageBox::warning(this, tr("Chèn ảnh"), reader.errorString()); return; }
+        const QString name = QStringLiteral("simhi-image:/%1.png").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+        editor_->document()->addResource(QTextDocument::ImageResource, QUrl(name), picture);
+        QTextImageFormat format; format.setName(name); const int width = qMin(picture.width(), 500); format.setWidth(width); format.setHeight(double(width) * picture.height() / picture.width()); editor_->textCursor().insertImage(format); editor_->setFocus();
+    });
+    illustrations->addLarge(image);
+
+    auto links = insert->addGroup(tr("Liên kết"));
+    auto link = addTool(tr("Liên kết"), "wordInsertLink", QKeySequence(Qt::CTRL | Qt::Key_K));
+    connect(link, &QAction::triggered, this, [this] {
+        auto cursor = editor_->textCursor(); const QString selected = cursor.selectedText(); bool ok = false;
+        const auto address = QInputDialog::getText(this, tr("Chèn liên kết"), tr("Địa chỉ URL (https, http hoặc mailto):"), QLineEdit::Normal, {}, &ok).trimmed(); if (!ok || address.isEmpty()) return;
+        const QUrl url(address); if (!url.isValid() || (url.scheme() != QStringLiteral("https") && url.scheme() != QStringLiteral("http") && url.scheme() != QStringLiteral("mailto"))) { QMessageBox::warning(this, tr("Liên kết"), tr("Địa chỉ không hợp lệ hoặc không được hỗ trợ.")); return; }
+        QTextCharFormat format; format.setAnchor(true); format.setAnchorHref(url.toString()); format.setForeground(QColor("#295fb8")); format.setFontUnderline(true);
+        cursor.insertText(selected.isEmpty() ? address : selected, format); editor_->setTextCursor(cursor); editor_->setFocus();
+    });
+    links->addLarge(link);
+
+    auto headerFooter = insert->addGroup(tr("Đầu trang và chân trang"));
+    auto header = addTool(tr("Đầu trang"), "wordHeader"); auto footer = addTool(tr("Chân trang"), "wordFooter");
+    auto number = addTool(tr("Số trang"), "wordPageNumber"); number->setCheckable(true); number->setChecked(settings_.pageNumbers);
+    connect(header, &QAction::triggered, this, [this] {
+        bool ok = false; const auto text = QInputDialog::getText(this, tr("Đầu trang"), tr("Nội dung đầu trang (hiện khi xuất PDF hoặc in):"), QLineEdit::Normal, settings_.header, &ok); if (!ok) return;
+        auto s = settings_; s.header = text.left(200); setSettings(s);
+    });
+    connect(footer, &QAction::triggered, this, [this] {
+        bool ok = false; const auto text = QInputDialog::getText(this, tr("Chân trang"), tr("Nội dung chân trang (hiện khi xuất PDF hoặc in):"), QLineEdit::Normal, settings_.footer, &ok); if (!ok) return;
+        auto s = settings_; s.footer = text.left(200); setSettings(s);
+    });
+    connect(number, &QAction::triggered, this, [this](bool on) { auto s = settings_; s.pageNumbers = on; setSettings(s); });
+    auto hfBlock = headerFooter->addBlock();
+    for (auto a : {header, footer, number}) headerFooter->addSmall(hfBlock, a, true);
+
+    auto symbolsGroup = insert->addGroup(tr("Ký hiệu"));
+    auto symbols = addTool(tr("Ký hiệu"), "wordSymbols"); connect(symbols, &QAction::triggered, this, [this] { showSymbols(); });
+    auto date = addTool(tr("Ngày hôm nay"), "wordInsertDate");
     connect(date, &QAction::triggered, this, [this] { auto c = editor_->textCursor(); c.insertText(QLocale().toString(QDate::currentDate(), QLocale::LongFormat)); editor_->setTextCursor(c); editor_->setFocus(); });
-    auto symbols = addTool(insert, tr("Ký hiệu"), "wordSymbols"); connect(symbols, &QAction::triggered, this, [this] { showSymbols(); });
-    insert->addSeparator();
-    const auto tableAction = [this, insert](const QString &text, const char *id, std::function<void(QTextTable *, const QTextTableCell &)> fn) {
-        auto action = addTool(insert, text, QLatin1String(id));
+    auto rule = addTool(tr("Đường kẻ ngang"), "wordHorizontalRule"); connect(rule, &QAction::triggered, this, [this] { editor_->textCursor().insertHtml(QStringLiteral("<hr>")); editor_->setFocus(); });
+    symbolsGroup->addLarge(symbols);
+    auto symBlock = symbolsGroup->addBlock(); symbolsGroup->addSmall(symBlock, date, true); symbolsGroup->addSmall(symBlock, rule, true);
+}
+
+// ---------------------------------------------------------------- Table layout (contextual tab)
+void WordWindow::buildTableTools(Page *table) {
+    const auto make = [this](const QString &text, const char *id, std::function<void(QTextTable *, const QTextTableCell &)> fn) {
+        auto action = addTool(text, QLatin1String(id));
         connect(action, &QAction::triggered, this, [this, fn] {
-            auto table = currentTable(); if (!table) { statusBar()->showMessage(tr("Hãy đặt con trỏ trong một bảng."), 4000); return; }
-            fn(table, table->cellAt(editor_->textCursor())); editor_->setFocus();
+            auto t = currentTable(); if (!t) { statusBar()->showMessage(tr("Hãy đặt con trỏ trong một bảng."), 4000); return; }
+            fn(t, t->cellAt(editor_->textCursor())); editor_->setFocus();
         });
+        return action;
     };
-    tableAction(tr("+ Hàng"), "wordTableAddRow", [](QTextTable *t, const QTextTableCell &c) { t->insertRows(c.row() + 1, 1); });
-    tableAction(tr("+ Cột"), "wordTableAddColumn", [](QTextTable *t, const QTextTableCell &c) { t->insertColumns(c.column() + 1, 1); });
-    tableAction(tr("− Hàng"), "wordTableDeleteRow", [this](QTextTable *t, const QTextTableCell &c) { if (t->rows() > 1) t->removeRows(c.row(), 1); else statusBar()->showMessage(tr("Không thể xóa hàng cuối cùng."), 4000); });
-    tableAction(tr("− Cột"), "wordTableDeleteColumn", [this](QTextTable *t, const QTextTableCell &c) { if (t->columns() > 1) t->removeColumns(c.column(), 1); else statusBar()->showMessage(tr("Không thể xóa cột cuối cùng."), 4000); });
-    tableAction(tr("Gộp ô"), "wordTableMerge", [this](QTextTable *t, const QTextTableCell &) { auto c = editor_->textCursor(); if (c.hasComplexSelection()) t->mergeCells(c); else statusBar()->showMessage(tr("Hãy kéo chọn nhiều ô để gộp."), 4000); });
-    tableAction(tr("Tách ô"), "wordTableSplit", [](QTextTable *t, const QTextTableCell &c) { t->splitCell(c.row(), c.column(), 1, 1); });
-    tableAction(tr("Hàng tiêu đề"), "wordTableHeader", [](QTextTable *t, const QTextTableCell &) { auto f = t->format(); f.setHeaderRowCount(f.headerRowCount() ? 0 : 1); t->setFormat(f); });
+    auto addRow = make(tr("Thêm hàng bên dưới"), "wordTableAddRow", [](QTextTable *t, const QTextTableCell &c) { t->insertRows(c.row() + 1, 1); });
+    auto addCol = make(tr("Thêm cột bên phải"), "wordTableAddColumn", [](QTextTable *t, const QTextTableCell &c) { t->insertColumns(c.column() + 1, 1); });
+    auto delRow = make(tr("Xóa hàng"), "wordTableDeleteRow", [this](QTextTable *t, const QTextTableCell &c) { if (t->rows() > 1) t->removeRows(c.row(), 1); else statusBar()->showMessage(tr("Không thể xóa hàng cuối cùng."), 4000); });
+    auto delCol = make(tr("Xóa cột"), "wordTableDeleteColumn", [this](QTextTable *t, const QTextTableCell &c) { if (t->columns() > 1) t->removeColumns(c.column(), 1); else statusBar()->showMessage(tr("Không thể xóa cột cuối cùng."), 4000); });
+    auto merge = make(tr("Gộp ô"), "wordTableMerge", [this](QTextTable *t, const QTextTableCell &) { auto c = editor_->textCursor(); if (c.hasComplexSelection()) t->mergeCells(c); else statusBar()->showMessage(tr("Hãy kéo chọn nhiều ô để gộp."), 4000); });
+    auto split = make(tr("Tách ô"), "wordTableSplit", [](QTextTable *t, const QTextTableCell &c) { t->splitCell(c.row(), c.column(), 1, 1); });
+    auto head = make(tr("Hàng tiêu đề"), "wordTableHeader", [](QTextTable *t, const QTextTableCell &) { auto f = t->format(); f.setHeaderRowCount(f.headerRowCount() ? 0 : 1); t->setFormat(f); });
+    auto rowsCols = table->addGroup(tr("Hàng và cột"));
+    auto b1 = rowsCols->addBlock(); rowsCols->addSmall(b1, addRow, true); rowsCols->addSmall(b1, addCol, true);
+    auto b2 = rowsCols->addBlock(); rowsCols->addSmall(b2, delRow, true); rowsCols->addSmall(b2, delCol, true);
+    auto merging = table->addGroup(tr("Hợp nhất"));
+    merging->addLarge(merge); merging->addLarge(split);
+    auto options = table->addGroup(tr("Tùy chọn bảng"));
+    options->addLarge(head);
 }
 
 // ---------------------------------------------------------------- Layout
@@ -209,50 +395,34 @@ void WordWindow::showPageSetup() {
     next.marginTop = top->value(); next.marginBottom = bottom->value(); next.marginLeft = left->value(); next.marginRight = right->value();
     next.header = header->text(); next.footer = footer->text(); next.pageNumbers = numbers->isChecked(); setSettings(next);
 }
-void WordWindow::buildLayoutTools(QToolBar *layoutBar) {
-    const auto menuButton = [layoutBar](const QString &text) { auto button = new QToolButton(layoutBar); button->setText(text); button->setPopupMode(QToolButton::InstantPopup); auto menu = new QMenu(button); button->setMenu(menu); layoutBar->addWidget(button); return menu; };
-    auto margins = menuButton(tr("Lề trang"));
+void WordWindow::buildLayoutTools(Page *layoutPage) {
+    auto group = layoutPage->addGroup(tr("Thiết lập trang"));
+    auto margins = new QMenu(group);
     struct Preset { const char *id; QString name; double top, bottom, left, right; };
     const QList<Preset> presets{{"Normal", tr("Bình thường (25 mm)"), 25, 25, 25, 25}, {"Narrow", tr("Hẹp (12,7 mm)"), 12.7, 12.7, 12.7, 12.7}, {"Wide", tr("Rộng"), 25.4, 25.4, 50.8, 50.8}, {"Admin", tr("Văn bản hành chính (trái 30 mm)"), 20, 20, 30, 15}};
     for (const auto &p : presets) {
         auto action = margins->addAction(p.name); action->setObjectName(QStringLiteral("wordMargins%1").arg(QLatin1String(p.id)));
         connect(action, &QAction::triggered, this, [this, p] { auto s = settings_; s.marginTop = p.top; s.marginBottom = p.bottom; s.marginLeft = p.left; s.marginRight = p.right; setSettings(s); });
     }
-    auto sizes = menuButton(tr("Khổ giấy"));
+    margins->addSeparator();
+    auto custom = margins->addAction(tr("Lề tùy chỉnh…")); connect(custom, &QAction::triggered, this, [this] { showPageSetup(); });
+    group->addLargeMenu(tr("Lề"), ribbonIcon("wordMargins"), margins);
+    auto orientation = new QMenu(group);
+    auto portrait = orientation->addAction(tr("Dọc")); portrait->setObjectName("wordPortrait"); connect(portrait, &QAction::triggered, this, [this] { auto s = settings_; s.landscape = false; setSettings(s); });
+    auto landscape = orientation->addAction(tr("Ngang")); landscape->setObjectName("wordLandscape"); connect(landscape, &QAction::triggered, this, [this] { auto s = settings_; s.landscape = true; setSettings(s); });
+    group->addLargeMenu(tr("Hướng giấy"), ribbonIcon("wordOrientation"), orientation);
+    auto sizes = new QMenu(group);
     for (const auto &name : DocumentSettings::pageSizes()) {
         auto action = sizes->addAction(name); action->setObjectName(QStringLiteral("wordPageSize%1").arg(name));
         connect(action, &QAction::triggered, this, [this, name] { auto s = settings_; s.pageSize = name; setSettings(s); });
     }
-    auto orientation = menuButton(tr("Hướng giấy"));
-    auto portrait = orientation->addAction(tr("Dọc")); portrait->setObjectName("wordPortrait"); connect(portrait, &QAction::triggered, this, [this] { auto s = settings_; s.landscape = false; setSettings(s); });
-    auto landscape = orientation->addAction(tr("Ngang")); landscape->setObjectName("wordLandscape"); connect(landscape, &QAction::triggered, this, [this] { auto s = settings_; s.landscape = true; setSettings(s); });
-    layoutBar->addSeparator();
-    auto setup = addTool(layoutBar, tr("Thiết lập trang…"), "wordPageSetup"); connect(setup, &QAction::triggered, this, [this] { showPageSetup(); });
+    group->addLargeMenu(tr("Khổ giấy"), ribbonIcon("wordPageSize"), sizes);
+    auto setup = addTool(tr("Thiết lập trang…"), "wordPageSetup"); connect(setup, &QAction::triggered, this, [this] { showPageSetup(); });
+    group->addLarge(setup);
+    group->setLauncher([this] { showPageSetup(); }, tr("Thiết lập trang"));
 }
 
 // ---------------------------------------------------------------- References
-void WordWindow::buildReferenceTools(QToolBar *references) {
-    auto toc = addTool(references, tr("Mục lục"), "wordInsertToc");
-    connect(toc, &QAction::triggered, this, [this] {
-        if (!insertToc(editor_->textCursor(), settings_)) QMessageBox::information(this, tr("Mục lục"), tr("Tài liệu chưa có tiêu đề. Hãy áp dụng kiểu Tiêu đề 1–3 cho các đề mục trước."));
-        editor_->setFocus();
-    });
-    auto update = addTool(references, tr("Cập nhật mục lục"), "wordUpdateToc");
-    connect(update, &QAction::triggered, this, [this] { if (!updateToc(*editor_->document(), settings_)) statusBar()->showMessage(tr("Không tìm thấy mục lục (cần một dòng \"Mục lục\" và các dòng \"… số trang\")."), 5000); editor_->setFocus(); });
-    references->addSeparator();
-    const auto caption = [this, references](const QString &text, const char *id, const QString &label) {
-        auto action = addTool(references, text, QLatin1String(id));
-        connect(action, &QAction::triggered, this, [this, label] {
-            int number = 1; const QRegularExpression pattern(QStringLiteral("^%1 \\d+[:.]").arg(QRegularExpression::escape(label)));
-            for (auto b = editor_->document()->begin(); b.isValid(); b = b.next()) if (pattern.match(b.text()).hasMatch()) ++number;
-            auto c = editor_->textCursor(); c.beginEditBlock(); c.movePosition(QTextCursor::EndOfBlock); c.insertBlock();
-            QTextBlockFormat bf; bf.setAlignment(Qt::AlignHCenter); c.setBlockFormat(bf); QTextCharFormat cf; cf.setFontItalic(true); cf.setFontPointSize(10); c.setBlockCharFormat(cf);
-            c.insertText(QStringLiteral("%1 %2: ").arg(label).arg(number), cf); c.endEditBlock(); editor_->setTextCursor(c); editor_->setFocus();
-        });
-    };
-    caption(tr("Chú thích hình"), "wordCaptionFigure", tr("Hình")); caption(tr("Chú thích bảng"), "wordCaptionTable", tr("Bảng"));
-}
-
 // ---------------------------------------------------------------- Mailings
 void WordWindow::startMailMerge() {
     if (mailRows_.size() < 2) { QMessageBox::information(this, tr("Thư trộn"), tr("Hãy chọn danh sách CSV (dòng đầu là tên trường) trước.")); return; }
@@ -266,8 +436,34 @@ void WordWindow::startMailMerge() {
     if (!unknown.isEmpty()) text += tr("\nTrường không có trong danh sách (giữ nguyên): %1").arg(unknown.join(QStringLiteral(", ")));
     QMessageBox::information(this, tr("Thư trộn"), text);
 }
-void WordWindow::buildMailTools(QToolBar *mailings) {
-    auto list = addTool(mailings, tr("Chọn danh sách CSV…"), "wordMailList");
+void WordWindow::buildReferenceTools(Page *references) {
+    auto tocGroup = references->addGroup(tr("Mục lục"));
+    auto toc = addTool(tr("Mục lục"), "wordInsertToc");
+    connect(toc, &QAction::triggered, this, [this] {
+        if (!insertToc(editor_->textCursor(), settings_)) QMessageBox::information(this, tr("Mục lục"), tr("Tài liệu chưa có tiêu đề. Hãy áp dụng kiểu Tiêu đề 1–3 cho các đề mục trước."));
+        editor_->setFocus();
+    });
+    auto update = addTool(tr("Cập nhật mục lục"), "wordUpdateToc");
+    connect(update, &QAction::triggered, this, [this] { if (!updateToc(*editor_->document(), settings_)) statusBar()->showMessage(tr("Không tìm thấy mục lục (cần một dòng \"Mục lục\" và các dòng \"… số trang\")."), 5000); editor_->setFocus(); });
+    tocGroup->addLarge(toc); tocGroup->addLarge(update);
+    auto captions = references->addGroup(tr("Chú thích"));
+    const auto caption = [this, captions](const QString &text, const char *id, const QString &label) {
+        auto action = addTool(text, QLatin1String(id));
+        connect(action, &QAction::triggered, this, [this, label] {
+            int number = 1; const QRegularExpression pattern(QStringLiteral("^%1 \\d+[:.]").arg(QRegularExpression::escape(label)));
+            for (auto b = editor_->document()->begin(); b.isValid(); b = b.next()) if (pattern.match(b.text()).hasMatch()) ++number;
+            auto c = editor_->textCursor(); c.beginEditBlock(); c.movePosition(QTextCursor::EndOfBlock); c.insertBlock();
+            QTextBlockFormat bf; bf.setAlignment(Qt::AlignHCenter); c.setBlockFormat(bf); QTextCharFormat cf; cf.setFontItalic(true); cf.setFontPointSize(10); c.setBlockCharFormat(cf);
+            c.insertText(QStringLiteral("%1 %2: ").arg(label).arg(number), cf); c.endEditBlock(); editor_->setTextCursor(c); editor_->setFocus();
+        });
+        captions->addLarge(action);
+    };
+    caption(tr("Chú thích hình"), "wordCaptionFigure", tr("Hình")); caption(tr("Chú thích bảng"), "wordCaptionTable", tr("Bảng"));
+}
+
+void WordWindow::buildMailTools(Page *mailings) {
+    auto start = mailings->addGroup(tr("Bắt đầu thư trộn"));
+    auto list = addTool(tr("Chọn danh sách CSV…"), "wordMailList");
     connect(list, &QAction::triggered, this, [this] {
         const auto path = QFileDialog::getOpenFileName(this, tr("Chọn danh sách"), {}, tr("CSV (*.csv)")); if (path.isEmpty()) return;
         QByteArray data; QString error, text; Simhi::CsvRows rows;
@@ -275,14 +471,19 @@ void WordWindow::buildMailTools(QToolBar *mailings) {
         if (rows.size() < 2) { QMessageBox::warning(this, tr("Danh sách"), tr("Danh sách cần có dòng tiêu đề và ít nhất một bản ghi.")); return; }
         mailRows_ = rows; statusBar()->showMessage(tr("Đã nạp %1 bản ghi. Trường: %2").arg(rows.size() - 1).arg(rows.first().join(QStringLiteral(", "))), 8000);
     });
-    auto field = addTool(mailings, tr("Chèn trường…"), "wordInsertField");
+    start->addLarge(list);
+    auto fields = mailings->addGroup(tr("Viết và chèn trường"));
+    auto field = addTool(tr("Chèn trường…"), "wordInsertField");
     connect(field, &QAction::triggered, this, [this] {
         if (mailRows_.isEmpty()) { QMessageBox::information(this, tr("Chèn trường"), tr("Hãy chọn danh sách CSV trước.")); return; }
         bool ok = false; const auto name = QInputDialog::getItem(this, tr("Chèn trường"), tr("Trường:"), mailRows_.first(), 0, false, &ok);
         if (!ok || name.trimmed().isEmpty()) return;
         auto c = editor_->textCursor(); c.insertText(QStringLiteral("{{%1}}").arg(name.trimmed())); editor_->setTextCursor(c); editor_->setFocus();
     });
-    auto finish = addTool(mailings, tr("Hoàn tất & trộn…"), "wordMailMerge"); connect(finish, &QAction::triggered, this, [this] { startMailMerge(); });
+    fields->addLarge(field);
+    auto finishGroup = mailings->addGroup(tr("Hoàn tất"));
+    auto finish = addTool(tr("Hoàn tất & trộn…"), "wordMailMerge"); connect(finish, &QAction::triggered, this, [this] { startMailMerge(); });
+    finishGroup->addLarge(finish);
 }
 
 // ---------------------------------------------------------------- Review
@@ -291,28 +492,29 @@ void WordWindow::showStats() {
     QMessageBox::information(this, tr("Thống kê"), tr("Trang: %1\nTừ: %2\nKý tự (có khoảng trắng): %3\nKý tự (không khoảng trắng): %4\nĐoạn: %5\nCâu: %6\nThời gian đọc: khoảng %7 phút")
         .arg(pages).arg(s.words).arg(s.characters).arg(s.charactersNoSpaces).arg(s.paragraphs).arg(s.sentences).arg(readingMinutes(s.words)));
 }
-void WordWindow::buildReviewTools(QToolBar *review) {
-    review->addSeparator();
-    auto spellToggle = addTool(review, tr("Chính tả (gạch chân)"), "wordSpellCheck");
-    spellToggle->setCheckable(true);
-    connect(spellToggle, &QAction::triggered, this, [this](bool on) {
-        if (spellHighlighter_) spellHighlighter_->setEnabled(on);
-    });
-    auto spellDialog = addTool(review, tr("Kiểm tra chính tả…"), "wordSpellDialog", QKeySequence(Qt::Key_F7));
+void WordWindow::buildReviewTools(Page *review) {
+    auto proofing = review->addGroup(tr("Kiểm lỗi"));
+    auto spellDialog = addTool(tr("Kiểm tra chính tả…"), "wordSpellDialog", QKeySequence(Qt::Key_F7));
     connect(spellDialog, &QAction::triggered, this, [this] { showSpellCheckDialog(this, editor_, spellChecker_); });
-    review->addSeparator();
-    auto stats = addTool(review, tr("Thống kê"), "wordStats"); connect(stats, &QAction::triggered, this, [this] { showStats(); });
-    auto goal = addTool(review, tr("Mục tiêu số từ…"), "wordGoal");
+    auto spellToggle = addTool(tr("Chính tả (gạch chân)"), "wordSpellCheck"); spellToggle->setCheckable(true);
+    connect(spellToggle, &QAction::triggered, this, [this](bool on) { if (spellHighlighter_) spellHighlighter_->setEnabled(on); });
+    proofing->addLarge(spellDialog); proofing->addLarge(spellToggle);
+    auto info = review->addGroup(tr("Thống kê"));
+    auto stats = addTool(tr("Thống kê"), "wordStats"); connect(stats, &QAction::triggered, this, [this] { showStats(); });
+    auto goal = addTool(tr("Mục tiêu số từ…"), "wordGoal");
     connect(goal, &QAction::triggered, this, [this] {
         bool ok = false; const int value = QInputDialog::getInt(this, tr("Mục tiêu số từ"), tr("Số từ (0 = không đặt mục tiêu):"), settings_.wordGoal, 0, 1000000, 100, &ok);
         if (!ok) return; auto s = settings_; s.wordGoal = value; setSettings(s);
     });
+    info->addLarge(stats); info->addLarge(goal);
+    auto search = review->addGroup(tr("Tìm kiếm"));
+    if (auto find = findChild<QAction *>("wordFind")) search->addLarge(find);
 }
 
 // ---------------------------------------------------------------- View
 void WordWindow::setFocusMode(bool on) {
-    menuBar()->setVisible(!on); ribbon_->setVisible(!on); statusBar()->setVisible(!on);
-    if (ruler_) ruler_->setVisible(!on);
+    menuBar()->setVisible(!on); ribbon_->setVisible(!on); statusBar()->setVisible(!on); titleBar_->setVisible(!on);
+    if (rulerBar_) { auto r = findChild<QAction *>("wordShowRuler"); rulerBar_->setVisible(!on && (!r || r->isChecked())); }
     if (on && navDock_) navDock_->hide();
     if (leaveFocus_) leaveFocus_->setEnabled(on);
     if (focusAction_) focusAction_->setChecked(on);
@@ -328,17 +530,30 @@ void WordWindow::setFormatMarks(bool on) {
     flags.setFlag(QTextOption::ShowTabsAndSpaces, on); flags.setFlag(QTextOption::ShowLineAndParagraphSeparators, on); option.setFlags(flags);
     editor_->document()->setDefaultTextOption(option);
 }
-void WordWindow::buildViewTools(QToolBar *view) {
-    auto reset = addTool(view, tr("100%"), "wordZoomReset"); connect(reset, &QAction::triggered, this, [this] { setZoomPercent(100); });
-    view->addSeparator();
-    if (navDock_) { auto toggle = navDock_->toggleViewAction(); toggle->setObjectName("wordToggleNavigation"); toggle->setText(tr("Ngăn điều hướng")); view->addAction(toggle); }
-    const auto toggleAction = [this, view](const QString &text, const char *id, const std::function<void(bool)> &fn, const QKeySequence &shortcut = {}) {
-        auto action = addTool(view, text, QLatin1String(id), shortcut); action->setCheckable(true); connect(action, &QAction::triggered, this, [fn](bool on) { fn(on); }); return action;
+void WordWindow::buildViewTools(Page *view) {
+    const auto toggleAction = [this](const QString &text, const char *id, const std::function<void(bool)> &fn, const QKeySequence &shortcut = {}) {
+        auto action = addTool(text, QLatin1String(id), shortcut); action->setCheckable(true); connect(action, &QAction::triggered, this, [fn](bool on) { fn(on); }); return action;
     };
-    toggleAction(tr("Chế độ tối"), "wordDarkMode", [this](bool on) { setDarkMode(on); });
-    toggleAction(tr("Dấu định dạng"), "wordFormatMarks", [this](bool on) { setFormatMarks(on); }, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_8));
-    toggleAction(tr("Chế độ đọc"), "wordReadMode", [this](bool on) { editor_->setReadOnly(on); });
+    auto modes = view->addGroup(tr("Chế độ xem"));
+    auto read = toggleAction(tr("Chế độ đọc"), "wordReadMode", [this](bool on) { editor_->setReadOnly(on); });
+    modes->addLarge(read);
+    auto show = view->addGroup(tr("Hiển thị"));
+    auto ruler = toggleAction(tr("Thước kẻ"), "wordShowRuler", [this](bool on) { if (rulerBar_) rulerBar_->setVisible(on); }); ruler->setChecked(true);
+    auto showBlock = show->addBlock(); show->addSmall(showBlock, ruler, true);
+    if (navDock_) {
+        auto toggle = navDock_->toggleViewAction(); toggle->setObjectName("wordToggleNavigation"); toggle->setText(tr("Ngăn điều hướng")); toggle->setIcon(ribbonIcon("wordToggleNavigation"));
+        show->addSmall(showBlock, toggle, true);
+    }
+    auto zoom = view->addGroup(tr("Thu phóng"));
+    auto zoomIn = addTool(tr("Phóng to"), "wordZoomIn", QKeySequence::ZoomIn); auto zoomOut = addTool(tr("Thu nhỏ"), "wordZoomOut", QKeySequence::ZoomOut); auto reset = addTool(tr("100%"), "wordZoomReset");
+    connect(zoomIn, &QAction::triggered, this, [this] { setZoomPercent(zoomPercent_ + 10); });
+    connect(zoomOut, &QAction::triggered, this, [this] { setZoomPercent(zoomPercent_ - 10); });
+    connect(reset, &QAction::triggered, this, [this] { setZoomPercent(100); });
+    zoom->addLarge(zoomIn); zoom->addLarge(zoomOut); zoom->addLarge(reset);
+    auto appearance = view->addGroup(tr("Giao diện"));
+    auto dark = toggleAction(tr("Chế độ tối"), "wordDarkMode", [this](bool on) { setDarkMode(on); });
     focusAction_ = toggleAction(tr("Tập trung"), "wordFocusMode", [this](bool on) { setFocusMode(on); }, QKeySequence(Qt::Key_F11));
+    appearance->addLarge(dark); appearance->addLarge(focusAction_);
     leaveFocus_ = new QAction(this); leaveFocus_->setShortcut(QKeySequence(Qt::Key_Escape)); leaveFocus_->setEnabled(false); addAction(leaveFocus_);
     connect(leaveFocus_, &QAction::triggered, this, [this] { setFocusMode(false); });
 }
@@ -359,7 +574,7 @@ void WordWindow::buildNavigation() {
     connect(navDock_, &QDockWidget::visibilityChanged, this, [this](bool visible) { if (visible) refreshNavigation(); });
     connect(nav_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item) {
         auto cursor = editor_->textCursor(); cursor.setPosition(qBound(0, item->data(0, Qt::UserRole).toInt(), editor_->document()->characterCount() - 1));
-        editor_->setTextCursor(cursor); editor_->ensureCursorVisible(); editor_->setFocus();
+        editor_->setTextCursor(cursor); ensureCaretVisible(); editor_->setFocus();
     });
 }
 
@@ -532,82 +747,157 @@ void WordWindow::showRecoveryDialog() {
     dialog.exec();
 }
 
-// ---------------------------------------------------------------- Microsoft Word UI Theme & Page Canvas
+// ---------------------------------------------------------------- Word-style chrome: theme, page canvas, zoom
+void WordWindow::buildTellMe() {
+    auto edit = new QLineEdit(titleBar_); edit->setObjectName("tellMe"); edit->setPlaceholderText(tr("Cho tôi biết bạn muốn làm gì…")); edit->setClearButtonEnabled(true);
+    QMap<QString, QAction *> byName; QStringList names;
+    for (auto action : findChildren<QAction *>()) {
+        if (!action->objectName().startsWith(QStringLiteral("word")) || action->menu() || action->isSeparator()) continue;
+        QString text = action->text(); text.remove(QLatin1Char('&')); text = text.trimmed(); if (text.isEmpty() || byName.contains(text)) continue;
+        byName.insert(text, action); names << text;
+    }
+    names.sort(Qt::CaseInsensitive);
+    auto completer = new QCompleter(names, edit); completer->setCaseSensitivity(Qt::CaseInsensitive); completer->setFilterMode(Qt::MatchContains); completer->setMaxVisibleItems(10);
+    edit->setCompleter(completer);
+    connect(completer, QOverload<const QString &>::of(&QCompleter::activated), this, [this, edit, byName](const QString &text) {
+        if (auto action = byName.value(text)) { QTimer::singleShot(0, this, [edit, action] { edit->clear(); action->trigger(); }); }
+    });
+    auto find = new QAction(this); find->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Q)); addAction(find); connect(find, &QAction::triggered, edit, qOverload<>(&QWidget::setFocus));
+    static_cast<QHBoxLayout *>(titleBar_->layout())->addWidget(edit);
+}
+void WordWindow::updateEditorHeight() {
+    if (!pageSheet_ || !editor_) return;
+    const int height = qMax(120, qRound(pageEdit_->pages() * pageEdit_->pageHeightPx()));
+    if (editor_->height() != height) editor_->setFixedHeight(height);
+    if (pageSheet_->minimumHeight() != height) pageSheet_->setMinimumHeight(height);
+}
+void WordWindow::positionRuler() {
+    if (!ruler_ || !scroll_ || !pageSheet_ || !rulerBar_) return;
+    const int x = pageSheet_->mapTo(scroll_, QPoint(0, 0)).x();
+    ruler_->move(x, 0); ruler_->setFixedWidth(pageSheet_->width());
+}
+void WordWindow::ensureCaretVisible() {
+    if (!scroll_ || !canvas_ || !editor_->hasFocus()) return;
+    const QRect r = editor_->cursorRect(); const QPoint p = editor_->mapTo(canvas_, QPoint(r.center().x(), r.center().y()));
+    scroll_->ensureVisible(p.x(), p.y(), 20, r.height() / 2 + 32);
+}
+void WordWindow::updateTableTab() {
+    if (!ribbon_ || tablePageIndex_ < 0) return;
+    const bool inTable = currentTable() != nullptr;
+    if (ribbon_->isTabVisible(tablePageIndex_) == inTable) return;
+    ribbon_->setTabVisible(tablePageIndex_, inTable);
+    if (!inTable && ribbon_->currentIndex() == tablePageIndex_) ribbon_->setCurrentIndex(1);
+}
+void WordWindow::updatePageIndicator() {
+    if (!pageLabel_) return;
+    pageTotal_ = pageEdit_->pages();
+    const int current = qBound(1, int(editor_->cursorRect().center().y() / qMax(1.0, pageEdit_->pageHeightPx())) + 1, pageTotal_);
+    pageLabel_->setText(tr("Trang %1 / %2").arg(current).arg(pageTotal_));
+}
+
 void WordWindow::applyOfficeTheme() {
-    const QString canvasBg = darkMode_ ? QStringLiteral("#14171c") : QStringLiteral("#e6e6e6");
-    const QString pageBg = darkMode_ ? QStringLiteral("#1f2328") : QStringLiteral("#ffffff");
-    const QString pageBorder = darkMode_ ? QStringLiteral("#30363d") : QStringLiteral("#c8c6c4");
-
-    menuBar()->setStyleSheet(QStringLiteral(
-        "QMenuBar { background: #2b579a; color: #ffffff; padding: 2px 6px; font-weight: 500; }"
-        "QMenuBar::item { background: transparent; padding: 5px 10px; border-radius: 3px; }"
-        "QMenuBar::item:selected { background: #1f4378; }"
-        "QMenu { background: #ffffff; color: #323130; border: 1px solid #d2d0ce; padding: 4px; }"
-        "QMenu::item { padding: 6px 24px 6px 12px; border-radius: 3px; }"
-        "QMenu::item:selected { background: #eff6fc; color: #2b579a; }"));
-
-    if (ribbon_) {
-        ribbon_->setStyleSheet(QStringLiteral(
-            "QTabWidget#wordRibbon::pane { border-top: 1px solid #d2d0ce; border-bottom: 1px solid #d2d0ce; background: #ffffff; }"
-            "QTabWidget#wordRibbon > QTabBar { background: #f3f2f1; }"
-            "QTabBar::tab { background: #f3f2f1; color: #323130; padding: 6px 14px; margin: 0 2px; border: none; border-bottom: 3px solid transparent; font-weight: 500; }"
-            "QTabBar::tab:hover { background: #edebe9; }"
-            "QTabBar::tab:selected { background: #ffffff; color: #2b579a; border-bottom: 3px solid #2b579a; font-weight: 600; }"
-            "QToolBar { background: #ffffff; border: none; spacing: 3px; padding: 4px 8px; }"
-            "QToolBar::separator { width: 1px; background: #d2d0ce; margin: 4px 6px; }"
-            "QToolButton { background: transparent; color: #323130; border: 1px solid transparent; border-radius: 4px; padding: 4px 7px; }"
-            "QToolButton:hover { background: #edebe9; border-color: #d2d0ce; }"
-            "QToolButton:pressed { background: #e1dfdd; }"
-            "QToolButton:checked { background: #cfe4fa; color: #2b579a; border-color: #8cbef5; }"
-            "QComboBox, QSpinBox, QFontComboBox { background: #ffffff; color: #323130; border: 1px solid #c8c6c4; border-radius: 3px; padding: 2px 6px; min-height: 22px; }"
-            "QComboBox:hover, QSpinBox:hover, QFontComboBox:hover { border-color: #2b579a; }"));
-    }
-
-    if (canvas_) {
-        canvas_->setStyleSheet(QStringLiteral("QWidget#wordCanvas { background: %1; }").arg(canvasBg));
-    }
-    if (pageSheet_) {
-        pageSheet_->setStyleSheet(QStringLiteral(
-            "QFrame#wordPageSheet { background: %1; border: 1px solid %2; border-radius: 2px; }")
-            .arg(pageBg, pageBorder));
-    }
-
+    QHash<QString, QString> t{
+        {"title", "#2b579a"}, {"pane", "#f3f3f3"}, {"line", "#d6d6d6"}, {"text", "#262626"}, {"muted", "#5b5b5b"}, {"hover", "#e1e1e1"}, {"hoverLine", "#c6c6c6"},
+        {"checked", "#c5d9f1"}, {"checkedLine", "#7eaee6"}, {"accent", "#2b579a"}, {"field", "#ffffff"}, {"fieldLine", "#c6c6c6"},
+        {"desk", darkMode_ ? "#14171c" : "#e6e6e6"}, {"page", darkMode_ ? "#1f2328" : "#ffffff"}, {"pageLine", darkMode_ ? "#30363d" : "#c8c6c4"}, {"status", "#2b579a"}};
+    QString css = QStringLiteral(R"(
+QWidget#wordTitleBar { background: @title@; }
+QLabel#wordTitleText { color: #ffffff; font-size: 12px; }
+QFrame#wordQat { background: #ffffff; border-radius: 3px; }
+QToolButton#qatButton { border: 1px solid transparent; border-radius: 2px; padding: 2px 4px; background: transparent; }
+QToolButton#qatButton:hover { background: #dce9f7; border-color: #9fc1e8; }
+QLineEdit#tellMe { background: #ffffff; color: #262626; border: 1px solid #ffffff; border-radius: 2px; padding: 3px 8px; min-width: 240px; max-width: 240px; }
+QTabWidget#wordRibbon { background: @title@; }
+QTabWidget#wordRibbon::pane { border: none; border-bottom: 1px solid @line@; background: @pane@; }
+QTabWidget#wordRibbon QTabBar { background: @title@; }
+QTabBar::tab { background: transparent; color: #ffffff; padding: 6px 14px; margin: 0; border: none; font-size: 13px; }
+QTabBar::tab:hover { background: #3f6bb0; }
+QTabBar::tab:selected { background: @pane@; color: @accent@; }
+QTabBar::tab:first { background: #1d3f7a; padding: 6px 22px; font-weight: bold; color: #ffffff; }
+QTabBar::tab:first:hover { background: #28509a; }
+QScrollArea#ribbonPage, QWidget#ribbonPageContent, #ribbonPage QWidget#qt_scrollarea_viewport { background: @pane@; }
+QFrame#ribbonGroup { background: transparent; border: none; border-right: 1px solid @line@; }
+QLabel#ribbonGroupTitle { color: @muted@; font-size: 11px; background: transparent; padding: 0 0 3px 0; min-height: 16px; }
+QToolButton#ribbonLauncher { color: @muted@; border: none; font-size: 11px; background: transparent; }
+QToolButton#ribbonLauncher:hover { background: @hover@; }
+QToolButton#ribbonLarge, QToolButton#ribbonSmall { color: @text@; background: transparent; border: 1px solid transparent; border-radius: 2px; padding: 2px 4px; font-size: 12px; }
+QToolButton#ribbonLarge { padding: 3px 4px 0 4px; }
+QToolButton#ribbonLarge:hover, QToolButton#ribbonSmall:hover { background: @hover@; border-color: @hoverLine@; }
+QToolButton#ribbonLarge:pressed, QToolButton#ribbonSmall:pressed { background: #cfcfcf; }
+QToolButton#ribbonLarge:checked, QToolButton#ribbonSmall:checked { background: @checked@; border-color: @checkedLine@; }
+QToolButton#ribbonLarge:disabled, QToolButton#ribbonSmall:disabled { color: #9a9a9a; }
+QToolButton::menu-indicator { image: none; width: 0; }
+QToolButton::menu-button { border: none; width: 11px; }
+QToolButton::menu-arrow { width: 7px; height: 7px; }
+QComboBox, QFontComboBox { background: @field@; color: @text@; border: 1px solid @fieldLine@; padding: 1px 4px; border-radius: 0; font-size: 12px; }
+QComboBox:hover, QFontComboBox:hover { border-color: @accent@; }
+QComboBox QAbstractItemView { background: @field@; color: @text@; selection-background-color: #cfe4fa; selection-color: #262626; border: 1px solid @fieldLine@; }
+QFrame#styleGallery { background: @field@; border: 1px solid @fieldLine@; }
+QToolButton#styleGalleryMore { border: none; border-left: 1px solid @fieldLine@; color: @text@; background: @pane@; }
+QToolButton#styleGalleryMore:hover { background: @hover@; }
+QMenu { background: #ffffff; color: #262626; border: 1px solid #c6c6c6; padding: 2px; }
+QMenu::item { padding: 5px 28px 5px 26px; }
+QMenu::item:selected { background: #dce9f7; color: #1a1a1a; }
+QMenu::separator { height: 1px; background: #d6d6d6; margin: 3px 6px; }
+QWidget#wordRulerBar { background: @desk@; }
+QScrollArea#wordScroll, QWidget#wordCanvas, #wordScroll QWidget#qt_scrollarea_viewport { background: @desk@; }
+QFrame#wordPageSheet { background: @desk@; border: none; }
+QTextEdit#wordEditor { background: @page@; }
+QScrollBar:vertical { background: @desk@; width: 15px; margin: 0; }
+QScrollBar::handle:vertical { background: #b0b0b0; min-height: 36px; margin: 2px 3px; border-radius: 2px; }
+QScrollBar::handle:vertical:hover { background: #8c8c8c; }
+QScrollBar:horizontal { background: @desk@; height: 15px; margin: 0; }
+QScrollBar::handle:horizontal { background: #b0b0b0; min-width: 36px; margin: 3px 2px; border-radius: 2px; }
+QScrollBar::handle:horizontal:hover { background: #8c8c8c; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+)");
+    for (auto it = t.cbegin(); it != t.cend(); ++it) css.replace(QLatin1Char('@') + it.key() + QLatin1Char('@'), it.value());
+    centralWidget()->setStyleSheet(css);
+    if (pageEdit_) pageEdit_->setColors(QColor(t.value("desk")), QColor(t.value("pageLine")), darkMode_ ? QColor("#8b949e") : QColor("#6b6b6b"));
     statusBar()->setStyleSheet(QStringLiteral(
-        "QStatusBar { background: #f3f2f1; color: #323130; border-top: 1px solid #d2d0ce; }"
-        "QStatusBar::item { border: none; }"));
+        "QStatusBar { background: %1; color: #ffffff; } QStatusBar::item { border: none; }"
+        "QStatusBar QLabel { color: #ffffff; padding: 0 8px; background: transparent; }"
+        "QToolButton#statusViewButton { color: #ffffff; border: none; padding: 0 6px; font-size: 15px; background: transparent; }"
+        "QToolButton#statusViewButton:hover { background: rgba(255,255,255,50); }"
+        "QToolButton#statusViewButton:checked { background: rgba(255,255,255,80); }"
+        "QSlider::groove:horizontal { height: 2px; background: rgba(255,255,255,150); }"
+        "QSlider::handle:horizontal { width: 6px; background: #ffffff; margin: -7px 0; border-radius: 1px; }").arg(t.value("status")));
 }
 
 void WordWindow::updatePageCanvas() {
     if (!pageSheet_ || !ruler_) return;
     const QSizeF mmSize = settings_.pageLayout().pageSize().size(QPageSize::Millimeter);
     const double widthMm = settings_.landscape ? qMax(mmSize.width(), mmSize.height()) : qMin(mmSize.width(), mmSize.height());
-    // 96 dpi: 1 mm ≈ 3.7795 px
-    const int pagePx = qBound(420, qRound(widthMm * 3.7795 * (zoomPercent_ / 100.0)), 1400);
-    const int leftPx = qBound(12, qRound(settings_.marginLeft * 3.7795 * (zoomPercent_ / 100.0)), pagePx / 3);
-    const int rightPx = qBound(12, qRound(settings_.marginRight * 3.7795 * (zoomPercent_ / 100.0)), pagePx / 3);
-
+    const double heightMm = settings_.landscape ? qMin(mmSize.width(), mmSize.height()) : qMax(mmSize.width(), mmSize.height());
+    const double pxPerMm = baseDpi_ / 25.4; // geometry at 100%; the editor lays out at baseDpi * zoom
+    const double zoom = zoomPercent_ / 100.0;
+    WordPageEdit::Geometry g;
+    g.baseDpi = baseDpi_; g.zoom = zoom;
+    g.pageWidth = qBound(300.0, widthMm * pxPerMm, 3200.0); g.pageHeight = qBound(300.0, heightMm * pxPerMm, 4600.0);
+    g.left = qBound(12.0, settings_.marginLeft * pxPerMm, g.pageWidth / 3); g.right = qBound(12.0, settings_.marginRight * pxPerMm, g.pageWidth / 3);
+    g.top = qBound(12.0, settings_.marginTop * pxPerMm, g.pageHeight / 3); g.bottom = qBound(12.0, settings_.marginBottom * pxPerMm, g.pageHeight / 3);
+    pageEdit_->setPageGeometry(g);
+    pageEdit_->setDecor(settings_.header, settings_.footer, settings_.pageNumbers);
+    const int pagePx = qRound(g.pageWidth * zoom);
     pageSheet_->setFixedWidth(pagePx);
-    if (auto *lay = pageSheet_->layout()) {
-        lay->setContentsMargins(leftPx, 24, rightPx, 24);
-    }
-    ruler_->setFixedWidth(pagePx);
-    ruler_->setMarginsPx(leftPx, rightPx);
+    editor_->setFixedWidth(pagePx);
+    ruler_->setBaseDpi(baseDpi_);
+    ruler_->setMarginsPx(qRound(g.left * zoom), qRound(g.right * zoom));
     ruler_->setZoomPercent(zoomPercent_);
+    if (auto number = findChild<QAction *>("wordPageNumber")) { QSignalBlocker b(number); number->setChecked(settings_.pageNumbers); }
+    updateEditorHeight(); positionRuler(); updatePageIndicator();
+    QTimer::singleShot(0, this, [this] { positionRuler(); }); // the canvas re-centres the sheet once the new width is laid out
 }
 
 void WordWindow::setZoomPercent(int percent) {
     const int clamped = qBound(50, percent, 200);
     if (clamped == zoomPercent_) return;
     zoomPercent_ = clamped;
-    QFont f = editor_->font();
-    f.setPointSizeF(12.0 * (zoomPercent_ / 100.0));
-    editor_->setFont(f);
     if (zoomSlider_) {
         QSignalBlocker b(zoomSlider_);
         zoomSlider_->setValue(zoomPercent_);
     }
-    if (zoomLabel_) {
-        zoomLabel_->setText(QStringLiteral("%1%").arg(zoomPercent_));
-    }
+    if (zoomLabel_) zoomLabel_->setText(QStringLiteral("%1%").arg(zoomPercent_));
     updatePageCanvas();
 }

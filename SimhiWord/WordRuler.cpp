@@ -22,6 +22,11 @@ void WordRuler::setZoomPercent(int zoomPercent) {
     update();
 }
 
+void WordRuler::setBaseDpi(double dpi) {
+    baseDpi_ = qBound(48.0, dpi, 400.0);
+    update();
+}
+
 void WordRuler::setDarkMode(bool dark) {
     darkMode_ = dark;
     update();
@@ -53,7 +58,7 @@ void WordRuler::paintEvent(QPaintEvent *event) {
     }
 
     // 1 cm ≈ 37.8 px at 96 dpi, scaled by zoomPercent_
-    const double pxPerCm = 37.795 * (zoomPercent_ / 100.0);
+    const double pxPerCm = baseDpi_ / 2.54 * (zoomPercent_ / 100.0);
     const double step = pxPerCm / 4.0;
     if (step < 4.0) return;
 

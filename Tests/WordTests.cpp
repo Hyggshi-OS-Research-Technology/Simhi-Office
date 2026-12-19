@@ -1,11 +1,14 @@
 #include "SimhiWord/WordAutoSave.h"
 #include "SimhiWord/WordDocx.h"
 #include "SimhiWord/WordDocument.h"
+#include "SimhiWord/WordPageEdit.h"
 #include "SimhiWord/WordSpellCheck.h"
 #include "SimhiWord/WordTools.h"
 #include "SimhiWord/WordWindow.h"
 #include "Core/Csv.h"
 #include <QCheckBox>
+#include <QCompleter>
+#include <QTabWidget>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QFile>
@@ -332,6 +335,70 @@ private slots:
         TestWindow reopened;
         QVERIFY(reopened.openPath(docxPath));
         QVERIFY(reopened.findChild<QTextEdit *>("wordEditor")->toPlainText().contains(QStringLiteral("Xin chào DOCX")));
+    }
+    void wordStyleChrome() {
+        TestWindow window; window.show(); auto edit = window.findChild<QTextEdit *>("wordEditor"); QVERIFY(edit);
+        // Word-like tab order: "Tệp" first, then the working tabs; the table tab is contextual.
+        QCOMPARE(window.ribbon_->tabText(0), QStringLiteral("Tệp")); QCOMPARE(window.ribbon_->tabText(1), QStringLiteral("Trang đầu"));
+        QVERIFY(!window.ribbon_->isTabVisible(window.tablePageIndex_));
+        QTextCursor c = edit->textCursor(); auto table = c.insertTable(2, 2); edit->setTextCursor(table->cellAt(0, 0).firstCursorPosition());
+        QVERIFY(window.ribbon_->isTabVisible(window.tablePageIndex_));
+        edit->setPlainText(QStringLiteral("không có bảng")); edit->moveCursor(QTextCursor::Start); window.updateTableTab();
+        QVERIFY(!window.ribbon_->isTabVisible(window.tablePageIndex_));
+        // The table picker inserts a full-width table of the chosen size.
+        edit->clear(); window.insertTable(3, 4); QTextTable *inserted = nullptr; for (auto frame : edit->document()->rootFrame()->childFrames()) if (auto t = qobject_cast<QTextTable *>(frame)) inserted = t;
+        QVERIFY(inserted); QCOMPARE(inserted->rows(), 3); QCOMPARE(inserted->columns(), 4);
+        // The page behaves like a sheet of paper: portrait is taller than wide, landscape the reverse, and it grows with the text.
+        edit->clear(); QVERIFY(window.pageSheet_->minimumHeight() > window.pageSheet_->width());
+        window.findChild<QAction *>("wordLandscape")->trigger(); QVERIFY(window.pageSheet_->minimumHeight() < window.pageSheet_->width());
+        window.findChild<QAction *>("wordPortrait")->trigger();
+        const int empty = edit->height(); QString lots; for (int i = 0; i < 400; ++i) lots += QStringLiteral("dòng %1\n").arg(i);
+        edit->setPlainText(lots); QTRY_VERIFY(edit->height() > empty);
+        // Alignment buttons follow the caret and the page-number toggle follows the document settings.
+        edit->setPlainText(QStringLiteral("giữa")); edit->selectAll(); window.findChild<QAction *>("wordAlignCenter")->trigger(); QVERIFY(window.findChild<QAction *>("wordAlignCenter")->isChecked());
+        auto number = window.findChild<QAction *>("wordPageNumber"); QVERIFY(number->isChecked()); number->trigger(); QVERIFY(!window.settings_.pageNumbers);
+        // "Cho tôi biết…" finds any command by name and runs it.
+        auto tell = window.findChild<QLineEdit *>("tellMe"); QVERIFY(tell && tell->completer());
+        QVERIFY(tell->completer()->model()->rowCount() > 20);
+        emit tell->completer()->activated(QStringLiteral("Chế độ đọc")); QTRY_VERIFY(edit->isReadOnly());
+        // The font size box applies typed sizes to the selection.
+        edit->setReadOnly(false); edit->setPlainText(QStringLiteral("cỡ chữ")); edit->selectAll();
+        auto size = window.findChild<QComboBox *>("wordFontSize"); QVERIFY(size); size->setCurrentText(QStringLiteral("18")); window.applyFontSize(18);
+        QCOMPARE(edit->currentCharFormat().fontPointSize(), 18.0);
+    }
+    void wordPagedView() {
+        TestWindow window; window.show(); auto edit = window.findChild<QTextEdit *>("wordEditor"); QVERIFY(edit);
+        auto paged = window.pageEdit_; QVERIFY(paged); QCOMPARE(static_cast<QTextEdit *>(paged), edit);
+        QCOMPARE(paged->pages(), 1);
+        // Long text is split into real pages, and the editor is exactly as tall as its pages.
+        QString lots; for (int i = 0; i < 200; ++i) lots += QStringLiteral("dòng %1\n").arg(i);
+        edit->setPlainText(lots);
+        const int pages = paged->pages(); QVERIFY(pages >= 4);
+        QTRY_COMPARE(edit->height(), qRound(pages * paged->pageHeightPx()));
+        QCOMPARE(window.pageTotal_, pages);
+        QVERIFY(window.pageLabel_->text().endsWith(QStringLiteral("/ %1").arg(pages)));
+        // The page margins survive replacing the whole content (Qt resets them) and do not pollute the undo history.
+        const double top = window.settings_.marginTop * 96.0 / 25.4;
+        QVERIFY(qAbs(edit->document()->rootFrame()->frameFormat().topMargin() - top) < 0.5);
+        QVERIFY(!edit->document()->isUndoAvailable());
+        edit->setHtml(QStringLiteral("<p>một</p>")); QCOMPARE(paged->pages(), 1);
+        QVERIFY(qAbs(edit->document()->rootFrame()->frameFormat().topMargin() - top) < 0.5);
+        // A page break pushes the following text onto a new page.
+        edit->moveCursor(QTextCursor::End); window.insertPageBreak(); edit->insertPlainText(QStringLiteral("hai")); QTRY_COMPARE(paged->pages(), 2);
+        // Typing is undoable but the margins are not part of the history.
+        edit->document()->clearUndoRedoStacks(); edit->insertPlainText(QStringLiteral("!")); QVERIFY(edit->document()->isUndoAvailable()); edit->undo(); QVERIFY(!edit->document()->isUndoAvailable());
+        // Zoom scales the pages but never changes how the text is split.
+        edit->setPlainText(lots); const int before = paged->pages(); const double h100 = paged->pageHeightPx();
+        window.setZoomPercent(150); QCOMPARE(paged->pages(), before); QVERIFY(qAbs(paged->pageHeightPx() - h100 * 1.5) < 0.01);
+        QTRY_COMPARE(edit->height(), qRound(before * paged->pageHeightPx()));
+        QCOMPARE(window.pageSheet_->width(), qRound(paged->pageWidthPx())); QCOMPARE(edit->width(), window.pageSheet_->width());
+        window.setZoomPercent(100);
+        // Wider margins mean fewer lines per page, so more pages; landscape pages are shorter and give more pages too.
+        auto s = window.settings_; s.marginTop = 70; s.marginBottom = 70; window.setSettings(s); QTRY_VERIFY(paged->pages() > before);
+        s = window.settings_; s.marginTop = 25; s.marginBottom = 25; window.setSettings(s); QTRY_VERIFY(paged->pages() <= before);
+        // The caret's page drives "Trang N / M".
+        edit->moveCursor(QTextCursor::End); QTRY_VERIFY(window.pageLabel_->text().startsWith(QStringLiteral("Trang %1 /").arg(paged->pages())));
+        edit->moveCursor(QTextCursor::Start); QTRY_VERIFY(window.pageLabel_->text().startsWith(QStringLiteral("Trang 1 /")));
     }
     void autoSaveAndRecovery() {
         QTemporaryDir dir;
