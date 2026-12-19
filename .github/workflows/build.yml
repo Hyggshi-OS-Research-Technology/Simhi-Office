@@ -6,7 +6,7 @@ jobs:
     container: debian:12
     steps:
       - name: Install dependencies
-        run: apt-get update && apt-get install -y git ca-certificates build-essential cmake ninja-build qt6-base-dev dpkg-dev file curl
+        run: apt-get update && apt-get install -y git ca-certificates build-essential cmake ninja-build qt6-base-dev libqt6sql6-sqlite zlib1g-dev dpkg-dev file curl
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
