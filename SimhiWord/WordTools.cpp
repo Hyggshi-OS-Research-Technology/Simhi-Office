@@ -35,6 +35,7 @@ QString limited(const QJsonValue &v) { return v.toString().left(200); }
 struct Prepared { std::unique_ptr<QTextDocument> doc; QRectF body; };
 Prepared prepare(const QTextDocument &source, QPagedPaintDevice &device) {
     Prepared p; p.doc.reset(source.clone()); p.doc->setUseDesignMetrics(true); p.doc->setDocumentMargin(0);
+    { auto ff = p.doc->rootFrame()->frameFormat(); ff.setMargin(0); p.doc->rootFrame()->setFrameFormat(ff); } // on-screen page margins must not leak into the export
     p.doc->documentLayout()->setPaintDevice(&device);
     p.body = device.pageLayout().paintRectPixels(device.logicalDpiX());
     p.doc->setPageSize(p.body.size());

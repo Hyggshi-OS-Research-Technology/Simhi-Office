@@ -3,23 +3,28 @@
 #include "SimhiWord/WordTools.h"
 #include "SimhiWord/WordAutoSave.h"
 #include "SimhiWord/WordSpellCheck.h"
+#include <QColor>
 #include <QTextCharFormat>
 #include <memory>
 #include <optional>
 class QAction;
 class QComboBox;
 class QDockWidget;
+class QFontComboBox;
 class QFrame;
 class QKeySequence;
 class QLabel;
+class QScrollArea;
 class QSlider;
 class QTabWidget;
 class QTextEdit;
 class QTimer;
-class QToolBar;
+class QToolButton;
 class QTreeWidget;
 class QTextTable;
 class WordRuler;
+class WordPageEdit;
+namespace Simhi::Word { class RibbonPage; }
 
 class WordWindow : public EditorWindow {
 public:
@@ -31,23 +36,32 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void onDocumentSaved() override;
+    void resizeEvent(QResizeEvent *event) override;
 private:
+    using Page = Simhi::Word::RibbonPage;
     // WordWindow.cpp
     void showFindReplace();
-    QAction *addTool(QToolBar *bar, const QString &text, const QString &id, const QKeySequence &shortcut = {});
-    // WordFeatures.cpp: the extra ribbon groups, dialogs and view modes.
-    void buildHomeTools(QToolBar *home);
-    void buildInsertTools(QToolBar *insert);
-    void buildLayoutTools(QToolBar *layout);
-    void buildReferenceTools(QToolBar *references);
-    void buildMailTools(QToolBar *mailings);
-    void buildReviewTools(QToolBar *review);
-    void buildViewTools(QToolBar *view);
+    QAction *addTool(const QString &text, const QString &id, const QKeySequence &shortcut = {});
+    void buildChrome(QWidget *container);
+    void buildTitleBar();
+    void buildStatusBar();
+    void buildRibbonTabs();
+    // WordFeatures.cpp: the ribbon pages, dialogs and view modes.
+    void buildHomeTools(Page *home);
+    void buildInsertTools(Page *insert);
+    void buildLayoutTools(Page *layout);
+    void buildReferenceTools(Page *references);
+    void buildMailTools(Page *mailings);
+    void buildReviewTools(Page *review);
+    void buildViewTools(Page *view);
+    void buildTableTools(Page *table);
     void buildFileMenu();
     void buildNavigation();
+    void buildTellMe();
     void applyStyleIndex(int index);
     void modifySelectionFormat(const std::function<void(QTextCharFormat &)> &fn);
     void forEachSelectedBlock(const std::function<void(QTextCursor &)> &fn);
+    void insertTable(int rows, int columns);
     void insertPageBreak();
     void showSymbols();
     void showStats();
@@ -60,6 +74,7 @@ private:
     void printDocumentDialog();
     void refreshNavigation();
     void updateStatus(bool recount = true);
+    void updatePageIndicator();
     void setFocusMode(bool on);
     void setDarkMode(bool on);
     void setFormatMarks(bool on);
@@ -68,26 +83,53 @@ private:
     void showRecoveryDialog();
     void applyOfficeTheme();
     void updatePageCanvas();
+    void updateEditorHeight();
+    void positionRuler();
+    void ensureCaretVisible();
+    void updateTableTab();
     void setZoomPercent(int percent);
+    void applyFontSize(double points);
+    void setTextColorValue(const QColor &color);
+    void setHighlightColorValue(const QColor &color);
 
     QTextEdit *editor_;
+    WordPageEdit *pageEdit_ = nullptr;
+    double baseDpi_ = 96.0;
     QWidget *canvas_ = nullptr;
     QFrame *pageSheet_ = nullptr;
+    QScrollArea *scroll_ = nullptr;
+    QWidget *rulerBar_ = nullptr;
+    QWidget *titleBar_ = nullptr;
+    QLabel *titleLabel_ = nullptr;
     WordRuler *ruler_ = nullptr;
     QTabWidget *ribbon_ = nullptr;
     QComboBox *styles_ = nullptr;
+    QFontComboBox *fontBox_ = nullptr;
+    QComboBox *fontSize_ = nullptr;
     QLabel *count_ = nullptr;
+    QLabel *pageLabel_ = nullptr;
     QLabel *zoomLabel_ = nullptr;
     QSlider *zoomSlider_ = nullptr;
     int zoomPercent_ = 100;
+    int pageTotal_ = 1;
+    int tablePageIndex_ = -1;
+    int lastRibbonTab_ = 1;
     bool darkMode_ = false;
+    bool syncingFormat_ = false;
+    QColor textColor_{QStringLiteral("#c00000")};
+    QColor highlightColor_{QStringLiteral("#ffff00")};
+    QAction *colorAction_ = nullptr;
+    QAction *highlightAction_ = nullptr;
     QDockWidget *navDock_ = nullptr;
     QTreeWidget *nav_ = nullptr;
     QTimer *navTimer_ = nullptr;
+    QTimer *pageTimer_ = nullptr;
     QTimer *autoSaveTimer_ = nullptr;
     QAction *leaveFocus_ = nullptr;
     QAction *focusAction_ = nullptr;
     QAction *painterAction_ = nullptr;
+    QAction *undoAction_ = nullptr;
+    QAction *redoAction_ = nullptr;
     Simhi::Word::DocumentSettings settings_;
     std::optional<QTextCharFormat> painterFormat_;
     Simhi::Word::Stats stats_;

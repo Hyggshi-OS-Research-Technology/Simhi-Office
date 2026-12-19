@@ -7,6 +7,7 @@ public:
 
     void setMarginsPx(int startMarginPx, int endMarginPx);
     void setZoomPercent(int zoomPercent);
+    void setBaseDpi(double dpi);
     void setDarkMode(bool dark);
 
 protected:
@@ -18,4 +19,5 @@ private:
     int endMarginPx_ = 48;
     int zoomPercent_ = 100;
     bool darkMode_ = false;
+    double baseDpi_ = 96.0;
 };

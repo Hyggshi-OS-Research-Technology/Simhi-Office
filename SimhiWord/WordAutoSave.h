@@ -2,7 +2,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
-#include <QtTypes>
+#include <QtGlobal>
 
 namespace Simhi::Word {
 

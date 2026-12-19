@@ -1,134 +1,188 @@
 #include "SimhiWord/WordIcons.h"
 #include <QPainter>
+#include <QPainterPath>
 #include <QPen>
 #include <QPixmap>
+#include <QPolygonF>
+#include <QtMath>
 
 namespace Simhi::Word {
+namespace {
 
-QIcon ribbonIcon(const QString &id) {
-    QPixmap pm(24, 24);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing, true);
+const QColor kInk(0x3b, 0x3a, 0x39), kBlue(0x2b, 0x57, 0x9a), kSky(0x5b, 0x9b, 0xd5), kRed(0xc4, 0x31, 0x4b),
+    kYellow(0xff, 0xd3, 0x35), kGreen(0x10, 0x7c, 0x41), kGray(0xa1, 0x9f, 0x9d), kPaper(0xff, 0xff, 0xff), kPale(0xdc, 0xe9, 0xf7),
+    kOrange(0xd8, 0x3b, 0x01);
 
-    const QColor ink(QStringLiteral("#323130"));
-    const QColor blue(QStringLiteral("#2B579A"));
-    const QColor accentRed(QStringLiteral("#C4314B"));
-    const QColor yellow(QStringLiteral("#F7E043"));
-    const QColor green(QStringLiteral("#107C41"));
-
-    auto drawLetter = [&](const QString &ch, bool bold, bool italic, bool underline, bool strike) {
-        QFont f(QStringLiteral("Serif"), 13);
-        f.setBold(bold);
-        f.setItalic(italic);
-        f.setUnderline(underline);
-        f.setStrikeOut(strike);
-        p.setFont(f);
-        p.setPen(ink);
-        p.drawText(pm.rect(), Qt::AlignCenter, ch);
-    };
-
-    if (id == QLatin1String("wordBold")) {
-        drawLetter(QStringLiteral("B"), true, false, false, false);
-    } else if (id == QLatin1String("wordItalic")) {
-        drawLetter(QStringLiteral("I"), false, true, false, false);
-    } else if (id == QLatin1String("wordUnderline")) {
-        drawLetter(QStringLiteral("U"), false, false, true, false);
-    } else if (id == QLatin1String("wordStrike")) {
-        drawLetter(QStringLiteral("S"), false, false, false, true);
-    } else if (id == QLatin1String("wordColor")) {
-        QFont f(QStringLiteral("Sans Serif"), 12, QFont::Bold);
-        p.setFont(f);
-        p.setPen(ink);
-        p.drawText(QRect(0, 0, 24, 18), Qt::AlignCenter, QStringLiteral("A"));
-        p.fillRect(4, 18, 16, 3, accentRed);
-    } else if (id == QLatin1String("wordHighlight")) {
-        QFont f(QStringLiteral("Sans Serif"), 10, QFont::Bold);
-        p.setFont(f);
-        p.setPen(ink);
-        p.drawText(QRect(0, 1, 24, 16), Qt::AlignCenter, QStringLiteral("ab"));
-        p.fillRect(3, 17, 18, 4, yellow);
-    } else if (id == QLatin1String("wordUndo")) {
-        p.setPen(QPen(blue, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawArc(5, 8, 14, 10, 0, 160 * 16);
-        p.drawLine(5, 11, 5, 6);
-        p.drawLine(5, 11, 10, 11);
-    } else if (id == QLatin1String("wordRedo")) {
-        p.setPen(QPen(blue, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawArc(5, 8, 14, 10, 20 * 16, 160 * 16);
-        p.drawLine(19, 11, 19, 6);
-        p.drawLine(19, 11, 14, 11);
-    } else if (id.startsWith(QLatin1String("wordAlign"))) {
-        p.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap));
-        const int ys[4] = {5, 10, 15, 20};
-        const int ws[4] = {16, 11, 16, 13};
-        for (int i = 0; i < 4; ++i) {
-            int w = (id == QLatin1String("wordAlignJustify")) ? 16 : ws[i];
-            int x = 4;
-            if (id == QLatin1String("wordAlignCenter")) x = (24 - w) / 2;
-            else if (id == QLatin1String("wordAlignRight")) x = 20 - w;
-            p.drawLine(x, ys[i], x + w, ys[i]);
-        }
-    } else if (id == QLatin1String("wordBullets")) {
-        p.setPen(Qt::NoPen);
-        p.setBrush(blue);
-        for (int y : {6, 12, 18}) p.drawEllipse(3, y - 1, 3, 3);
-        p.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap));
-        for (int y : {6, 12, 18}) p.drawLine(9, y, 20, y);
-    } else if (id == QLatin1String("wordNumbered")) {
-        p.setPen(blue);
-        QFont f(QStringLiteral("Sans Serif"), 7, QFont::Bold);
-        p.setFont(f);
-        p.drawText(2, 8, QStringLiteral("1"));
-        p.drawText(2, 14, QStringLiteral("2"));
-        p.drawText(2, 20, QStringLiteral("3"));
-        p.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap));
-        for (int y : {6, 12, 18}) p.drawLine(9, y, 20, y);
-    } else if (id == QLatin1String("wordInsertTable")) {
-        p.setPen(QPen(blue, 1.4));
-        p.drawRect(3, 4, 18, 16);
-        p.drawLine(3, 9, 21, 9);
-        p.drawLine(3, 15, 21, 15);
-        p.drawLine(9, 4, 9, 20);
-        p.drawLine(15, 4, 15, 20);
-    } else if (id == QLatin1String("wordInsertImage")) {
-        p.setPen(QPen(blue, 1.5));
-        p.drawRect(3, 4, 18, 16);
-        p.setBrush(green);
-        p.setPen(Qt::NoPen);
-        QPolygon poly;
-        poly << QPoint(4, 19) << QPoint(10, 11) << QPoint(14, 15) << QPoint(17, 12) << QPoint(20, 19);
-        p.drawPolygon(poly);
-        p.setBrush(yellow);
-        p.drawEllipse(14, 6, 4, 4);
-    } else if (id == QLatin1String("wordInsertLink")) {
-        p.setPen(QPen(blue, 1.8, Qt::SolidLine, Qt::RoundCap));
-        p.drawRoundedRect(3, 9, 9, 6, 3, 3);
-        p.drawRoundedRect(12, 9, 9, 6, 3, 3);
-        p.drawLine(8, 12, 16, 12);
-    } else if (id == QLatin1String("wordFind")) {
-        p.setPen(QPen(blue, 1.8, Qt::SolidLine, Qt::RoundCap));
-        p.drawEllipse(4, 4, 11, 11);
-        p.drawLine(14, 14, 20, 20);
-    } else if (id == QLatin1String("wordSpellCheck") || id == QLatin1String("wordSpellDialog")) {
-        QFont f(QStringLiteral("Sans Serif"), 8, QFont::Bold);
-        p.setFont(f);
-        p.setPen(ink);
-        p.drawText(QRect(2, 2, 20, 12), Qt::AlignCenter, QStringLiteral("ABC"));
-        p.setPen(QPen(green, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawLine(6, 17, 10, 20);
-        p.drawLine(10, 20, 18, 13);
-    } else if (id == QLatin1String("wordPageBreak")) {
-        p.setPen(QPen(ink, 1.4));
-        p.drawRect(5, 3, 14, 7);
-        p.drawRect(5, 14, 14, 7);
-        p.setPen(QPen(blue, 1.5, Qt::DashLine));
-        p.drawLine(3, 12, 21, 12);
-    } else {
-        return {};
+struct Canvas {
+    QPainter &p;
+    void pen(const QColor &c, double w = 2.0) { p.setPen(QPen(c, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush); }
+    void fill(const QColor &c) { p.setPen(Qt::NoPen); p.setBrush(c); }
+    void lines(const QColor &c, double x1, double x2, std::initializer_list<double> ys, double w = 2.0) { pen(c, w); for (double y : ys) p.drawLine(QPointF(x1, y), QPointF(x2, y)); }
+    void text(const QString &s, const QRectF &r, int pt, bool bold = false, const QColor &c = kInk, bool italic = false) {
+        QFont f(QStringLiteral("Sans Serif")); f.setPixelSize(pt); f.setBold(bold); f.setItalic(italic); p.setFont(f); p.setPen(c); p.drawText(r, Qt::AlignCenter, s);
     }
+    void sheet(double x, double y, double w, double h, const QColor &edge = kGray) { pen(edge, 1.6); p.setBrush(kPaper); p.drawRoundedRect(QRectF(x, y, w, h), 2, 2); }
+    void arrow(double x1, double y1, double x2, double y2, const QColor &c, double w = 2.2) {
+        pen(c, w); p.drawLine(QPointF(x1, y1), QPointF(x2, y2));
+        const double dx = x2 - x1, dy = y2 - y1, len = qMax(0.001, qSqrt(dx * dx + dy * dy)), ux = dx / len, uy = dy / len;
+        p.drawLine(QPointF(x2, y2), QPointF(x2 - 5 * ux + 3.5 * uy, y2 - 5 * uy - 3.5 * ux));
+        p.drawLine(QPointF(x2, y2), QPointF(x2 - 5 * ux - 3.5 * uy, y2 - 5 * uy + 3.5 * ux));
+    }
+    void table(double x, double y, double w, double h, int rows, int cols, const QColor &c = kBlue, bool headFill = true) {
+        if (headFill) { fill(kPale); p.drawRect(QRectF(x, y, w, h / rows)); }
+        pen(c, 1.6); p.drawRect(QRectF(x, y, w, h));
+        for (int i = 1; i < rows; ++i) p.drawLine(QPointF(x, y + h * i / rows), QPointF(x + w, y + h * i / rows));
+        for (int i = 1; i < cols; ++i) p.drawLine(QPointF(x + w * i / cols, y), QPointF(x + w * i / cols, y + h));
+    }
+    void plus(double cx, double cy, const QColor &c, double r = 4) { pen(c, 2.4); p.drawLine(QPointF(cx - r, cy), QPointF(cx + r, cy)); p.drawLine(QPointF(cx, cy - r), QPointF(cx, cy + r)); }
+    void minus(double cx, double cy, const QColor &c, double r = 4) { pen(c, 2.4); p.drawLine(QPointF(cx - r, cy), QPointF(cx + r, cy)); }
+    void magnifier(double cx, double cy, double r) { pen(kBlue, 2.4); p.setBrush(kPaper); p.drawEllipse(QPointF(cx, cy), r, r); p.drawLine(QPointF(cx + r * 0.72, cy + r * 0.72), QPointF(cx + r * 1.7, cy + r * 1.7)); }
+};
 
-    return QIcon(pm);
+bool draw(Canvas &c, const QString &id, const QColor &accent) {
+    auto &p = c.p;
+    const QColor acc = accent.isValid() ? accent : kRed;
+    if (id == "wordSave") {
+        c.fill(kBlue); p.drawRoundedRect(QRectF(5, 5, 22, 22), 2.5, 2.5);
+        c.fill(kPaper); p.drawRect(QRectF(10, 5, 12, 8)); p.drawRect(QRectF(9, 17, 14, 10));
+        c.fill(kBlue); p.drawRect(QRectF(18, 6.5, 2.5, 5));
+    } else if (id == "wordOpen") {
+        c.fill(kOrange); QPolygonF f; f << QPointF(4, 9) << QPointF(12, 9) << QPointF(14, 12) << QPointF(26, 12) << QPointF(26, 26) << QPointF(4, 26); p.drawPolygon(f);
+        c.fill(QColor(0xf2, 0xa3, 0x2a)); p.drawRect(QRectF(4, 15, 24, 11));
+    } else if (id == "wordUndo" || id == "wordRedo") {
+        const bool undo = id == "wordUndo";
+        c.pen(kBlue, 2.6); QPainterPath path; path.moveTo(undo ? 9 : 23, 12); path.cubicTo(undo ? 14 : 18, 6, undo ? 26 : 6, 8, undo ? 25 : 7, 17); path.cubicTo(undo ? 24 : 8, 23, undo ? 18 : 14, 24, undo ? 14 : 18, 24); p.drawPath(path);
+        c.pen(kBlue, 2.6); const double x = undo ? 7 : 25; p.drawLine(QPointF(x, 7), QPointF(x, 13)); p.drawLine(QPointF(x, 13), QPointF(undo ? 13 : 19, 13));
+    } else if (id == "wordPaste") {
+        c.fill(QColor(0xb8, 0x8a, 0x4f)); p.drawRoundedRect(QRectF(4, 5, 17, 22), 2, 2);
+        c.fill(kGray); p.drawRoundedRect(QRectF(8, 3, 9, 5), 1.5, 1.5);
+        c.sheet(12, 11, 16, 18); c.lines(kSky, 15, 25, {16, 20, 24}, 1.6);
+    } else if (id == "wordCut") {
+        c.pen(kBlue, 2.2); p.drawLine(QPointF(10, 4), QPointF(21, 20)); p.drawLine(QPointF(22, 4), QPointF(11, 20));
+        c.pen(kInk, 2.2); p.drawEllipse(QPointF(9, 24), 3.5, 3.5); p.drawEllipse(QPointF(23, 24), 3.5, 3.5);
+    } else if (id == "wordCopy") {
+        c.sheet(5, 4, 15, 19); c.sheet(12, 9, 15, 19, kBlue); c.lines(kSky, 15, 24, {15, 19, 23}, 1.6);
+    } else if (id == "wordFormatPainter") {
+        c.fill(kYellow); p.drawRoundedRect(QRectF(5, 4, 20, 8), 2, 2);
+        c.pen(kInk, 1.6); p.drawRoundedRect(QRectF(5, 4, 20, 8), 2, 2); p.drawLine(QPointF(15, 12), QPointF(15, 16)); p.drawLine(QPointF(15, 16), QPointF(22, 16));
+        c.fill(kBlue); p.drawRoundedRect(QRectF(19, 16, 5, 11), 1.5, 1.5);
+        c.fill(kSky); p.drawRect(QRectF(19.5, 24, 4, 4));
+    } else if (id == "wordBold") { c.text("B", QRectF(2, 2, 28, 28), 24, true);
+    } else if (id == "wordItalic") { c.text("I", QRectF(2, 2, 28, 28), 24, false, kInk, true);
+    } else if (id == "wordUnderline") { c.text("U", QRectF(2, 0, 28, 26), 22); c.lines(kInk, 7, 25, {27}, 2.2);
+    } else if (id == "wordStrike") { c.text("abc", QRectF(1, 2, 30, 28), 17); c.lines(kInk, 3, 29, {16}, 2.0);
+    } else if (id == "wordSubscript") { c.text("x", QRectF(2, 3, 20, 24), 20); c.text("2", QRectF(18, 14, 12, 16), 13, true, kBlue);
+    } else if (id == "wordSuperscript") { c.text("x", QRectF(2, 7, 20, 24), 20); c.text("2", QRectF(18, 1, 12, 16), 13, true, kBlue);
+    } else if (id == "wordColor") { c.text("A", QRectF(2, 0, 28, 24), 22, true); c.fill(acc); p.drawRect(QRectF(5, 25, 22, 5));
+    } else if (id == "wordHighlight") {
+        c.fill(kPale); QPolygonF m; m << QPointF(8, 17) << QPointF(19, 5) << QPointF(26, 11) << QPointF(15, 22); p.drawPolygon(m);
+        c.pen(kBlue, 1.8); p.drawPolygon(m); c.fill(acc.isValid() && accent.isValid() ? acc : kYellow); p.drawRect(QRectF(5, 25, 22, 5));
+    } else if (id == "wordCase") { c.text("Aa", QRectF(1, 2, 30, 28), 20, true);
+    } else if (id == "wordGrow") { c.text("A", QRectF(1, 4, 24, 26), 22, true); c.fill(kBlue); QPolygonF t; t << QPointF(24, 12) << QPointF(30, 12) << QPointF(27, 7); p.drawPolygon(t);
+    } else if (id == "wordShrink") { c.text("A", QRectF(1, 6, 20, 24), 16, true); c.fill(kBlue); QPolygonF t; t << QPointF(24, 7) << QPointF(30, 7) << QPointF(27, 12); p.drawPolygon(t);
+    } else if (id == "wordClearFormat") {
+        c.text("A", QRectF(1, 2, 22, 26), 20, true);
+        c.fill(kSky); QPolygonF e; e << QPointF(15, 22) << QPointF(24, 12) << QPointF(30, 17) << QPointF(21, 27); p.drawPolygon(e);
+        c.fill(kPaper); QPolygonF e2; e2 << QPointF(15, 22) << QPointF(19, 24.5) << QPointF(21, 27) << QPointF(16, 27); p.drawPolygon(e2);
+    } else if (id.startsWith("wordAlign")) {
+        const double w[4] = {20, 14, 20, 12};
+        for (int i = 0; i < 4; ++i) {
+            double len = id == "wordAlignJustify" ? 22 : w[i]; double x = 5;
+            if (id == "wordAlignCenter") x = (32 - len) / 2; else if (id == "wordAlignRight") x = 27 - len;
+            c.pen(kInk, 2.2); p.drawLine(QPointF(x, 8 + i * 5.5), QPointF(x + len, 8 + i * 5.5));
+        }
+    } else if (id == "wordBullets") {
+        c.fill(kBlue); for (double y : {9.0, 16.0, 23.0}) p.drawEllipse(QPointF(7, y), 2.3, 2.3); c.lines(kInk, 13, 27, {9, 16, 23});
+    } else if (id == "wordNumbered") {
+        for (int i = 0; i < 3; ++i) c.text(QString::number(i + 1), QRectF(3, 4 + i * 7, 8, 10), 9, true, kBlue); c.lines(kInk, 13, 27, {9, 16, 23});
+    } else if (id == "wordIndentLess" || id == "wordIndentMore") {
+        c.lines(kInk, 14, 27, {7, 13, 19, 25}); const bool more = id == "wordIndentMore"; c.arrow(more ? 4 : 11, 16, more ? 11 : 4, 16, kBlue, 2.2);
+    } else if (id == "wordLineSpacing") {
+        c.lines(kInk, 14, 28, {9, 16, 23}); c.arrow(7, 12, 7, 5, kBlue, 2); c.arrow(7, 20, 7, 27, kBlue, 2);
+    } else if (id == "wordFormatMarks") { c.text(QString(QChar(0x00B6)), QRectF(2, 2, 28, 28), 26, true, kBlue);
+    } else if (id == "wordFind" || id == "wordZoom") { c.magnifier(13, 13, 7.5); if (id == "wordZoom") c.plus(13, 13, kBlue, 3.5);
+    } else if (id == "wordReplace") { c.arrow(6, 11, 25, 11, kBlue); c.arrow(26, 21, 7, 21, kBlue);
+    } else if (id == "wordPageBreak") {
+        c.sheet(7, 3, 18, 10); c.sheet(7, 19, 18, 10); c.pen(kBlue, 1.8); p.setPen(QPen(kBlue, 1.8, Qt::DashLine)); p.drawLine(QPointF(3, 16), QPointF(29, 16));
+    } else if (id == "wordInsertTable") { c.table(4, 6, 24, 20, 4, 3);
+    } else if (id == "wordInsertImage") {
+        c.sheet(4, 6, 24, 20, kBlue); c.fill(kGreen); QPolygonF m; m << QPointF(6, 24) << QPointF(13, 14) << QPointF(18, 20) << QPointF(21, 17) << QPointF(26, 24); p.drawPolygon(m);
+        c.fill(kYellow); p.drawEllipse(QPointF(22, 11), 2.8, 2.8);
+    } else if (id == "wordInsertLink") {
+        c.pen(kBlue, 2.6); p.drawRoundedRect(QRectF(3, 11, 15, 10), 5, 5); p.drawRoundedRect(QRectF(14, 11, 15, 10), 5, 5); c.pen(kPaper, 4); p.drawLine(QPointF(12, 16), QPointF(20, 16)); c.pen(kBlue, 2.4); p.drawLine(QPointF(11, 16), QPointF(21, 16));
+    } else if (id == "wordSymbols") { c.text(QString(QChar(0x03A9)), QRectF(2, 2, 28, 28), 26, true, kBlue);
+    } else if (id == "wordInsertDate") {
+        c.sheet(5, 6, 22, 21, kBlue); c.fill(kBlue); p.drawRoundedRect(QRectF(5, 6, 22, 7), 2, 2); c.text("31", QRectF(5, 13, 22, 14), 11, true);
+    } else if (id == "wordHorizontalRule") {
+        c.lines(kInk, 4, 28, {16}, 2.4); c.lines(kGray, 6, 26, {8, 24}, 1.6);
+    } else if (id == "wordHeader" || id == "wordFooter") {
+        c.sheet(7, 3, 18, 26); const bool h = id == "wordHeader"; c.fill(kSky); p.drawRect(QRectF(9, h ? 5 : 22, 14, 5)); c.lines(kGray, 10, 22, h ? std::initializer_list<double>{14, 18} : std::initializer_list<double>{9, 13}, 1.6);
+    } else if (id == "wordPageNumber") { c.sheet(7, 3, 18, 26); c.text("#", QRectF(9, 15, 14, 12), 13, true, kBlue);
+    } else if (id == "wordTableAddRow") { c.table(5, 4, 22, 16, 3, 3); c.plus(16, 25, kGreen);
+    } else if (id == "wordTableAddColumn") { c.table(4, 5, 16, 22, 3, 3); c.plus(25, 16, kGreen);
+    } else if (id == "wordTableDeleteRow") { c.table(5, 4, 22, 16, 3, 3); c.minus(16, 25, kRed);
+    } else if (id == "wordTableDeleteColumn") { c.table(4, 5, 16, 22, 3, 3); c.minus(25, 16, kRed);
+    } else if (id == "wordTableMerge") { c.table(4, 7, 24, 18, 3, 3); c.fill(kPaper); p.drawRect(QRectF(9, 13, 14, 6)); c.pen(kBlue, 1.6); p.drawRect(QRectF(9, 13, 14, 6));
+    } else if (id == "wordTableSplit") { c.table(4, 7, 24, 18, 3, 3); c.pen(kBlue, 1.6); p.drawLine(QPointF(16, 13), QPointF(16, 19)); c.arrow(10, 16, 14, 16, kRed, 1.6); c.arrow(22, 16, 18, 16, kRed, 1.6);
+    } else if (id == "wordTableHeader") { c.table(4, 6, 24, 20, 4, 3, kBlue, false); c.fill(kBlue); p.drawRect(QRectF(4, 6, 24, 5));
+    } else if (id == "wordMargins") {
+        c.sheet(6, 3, 20, 26); c.pen(kBlue, 1.4); p.setPen(QPen(kBlue, 1.4, Qt::DashLine)); p.drawRect(QRectF(10, 7, 12, 18));
+    } else if (id == "wordPageSize") { c.sheet(7, 3, 18, 26); c.arrow(4, 16, 9, 16, kBlue, 1.6); c.arrow(28, 16, 23, 16, kBlue, 1.6); c.arrow(16, 1.5, 16, 5, kBlue, 1.6);
+    } else if (id == "wordOrientation") { c.sheet(4, 7, 15, 20); c.sheet(15, 3, 14, 11, kBlue); c.arrow(21, 22, 28, 22, kBlue, 1.8);
+    } else if (id == "wordPageSetup") { c.sheet(7, 3, 18, 26); c.fill(kBlue); p.drawEllipse(QPointF(21, 21), 6, 6); c.fill(kPaper); p.drawEllipse(QPointF(21, 21), 2.4, 2.4);
+    } else if (id == "wordInsertToc") {
+        c.lines(kInk, 5, 22, {7, 13, 19, 25}, 2); c.lines(kBlue, 24, 28, {7, 13, 19, 25}, 2); c.pen(kGray, 1.2); p.setPen(QPen(kGray, 1.2, Qt::DotLine));
+        for (double y : {10.0, 16.0, 22.0}) p.drawLine(QPointF(7, y), QPointF(27, y));
+    } else if (id == "wordUpdateToc") { c.lines(kInk, 4, 18, {8, 14, 20, 26}, 2); c.arrow(20, 12, 28, 12, kGreen, 2); c.arrow(28, 20, 20, 20, kGreen, 2);
+    } else if (id == "wordCaptionFigure") { c.sheet(5, 4, 22, 16, kBlue); c.fill(kGreen); QPolygonF m; m << QPointF(7, 18) << QPointF(13, 11) << QPointF(17, 15) << QPointF(20, 12) << QPointF(25, 18); p.drawPolygon(m); c.lines(kInk, 8, 24, {26}, 2);
+    } else if (id == "wordCaptionTable") { c.table(5, 4, 22, 16, 3, 3); c.lines(kInk, 8, 24, {26}, 2);
+    } else if (id == "wordMailList") { c.table(3, 6, 17, 18, 4, 2); c.sheet(15, 15, 14, 11, kBlue); c.pen(kBlue, 1.4); p.drawLine(QPointF(15, 15), QPointF(22, 21)); p.drawLine(QPointF(29, 15), QPointF(22, 21));
+    } else if (id == "wordInsertField") { c.text(QString::fromUtf8("\u00AB\u00BB"), QRectF(1, 2, 30, 28), 20, true, kBlue);
+    } else if (id == "wordMailMerge") { c.sheet(3, 8, 20, 16, kBlue); c.pen(kBlue, 1.4); p.drawLine(QPointF(3, 8), QPointF(13, 17)); p.drawLine(QPointF(23, 8), QPointF(13, 17)); c.arrow(18, 25, 29, 25, kGreen, 2.2);
+    } else if (id == "wordSpellCheck" || id == "wordSpellDialog") {
+        c.text("ABC", QRectF(1, 2, 30, 14), 13, true); c.pen(kGreen, 3); p.drawLine(QPointF(8, 23), QPointF(13, 28)); p.drawLine(QPointF(13, 28), QPointF(24, 18));
+    } else if (id == "wordStats") { c.text("123", QRectF(1, 2, 30, 14), 13, true, kBlue); c.lines(kInk, 5, 27, {20, 25}, 2);
+    } else if (id == "wordGoal") {
+        c.pen(kRed, 2); p.drawEllipse(QPointF(16, 16), 11, 11); p.drawEllipse(QPointF(16, 16), 6, 6); c.fill(kRed); p.drawEllipse(QPointF(16, 16), 2, 2);
+    } else if (id == "wordToggleNavigation") { c.sheet(3, 4, 26, 24, kBlue); c.fill(kPale); p.drawRect(QRectF(4, 5, 9, 22)); c.lines(kBlue, 6, 11, {10, 15, 20}, 1.6);
+    } else if (id == "wordDarkMode") { c.fill(kBlue); QPainterPath m; m.addEllipse(QPointF(15, 16), 11, 11); QPainterPath cut; cut.addEllipse(QPointF(21, 12), 9, 9); p.drawPath(m.subtracted(cut));
+    } else if (id == "wordReadMode") {
+        c.fill(kPale); p.drawRect(QRectF(3, 7, 13, 19)); p.drawRect(QRectF(16, 7, 13, 19)); c.pen(kBlue, 1.8); p.drawLine(QPointF(16, 7), QPointF(16, 26)); p.drawRect(QRectF(3, 7, 26, 19)); c.lines(kSky, 6, 13, {12, 16, 20}, 1.4); c.lines(kSky, 19, 26, {12, 16, 20}, 1.4);
+    } else if (id == "wordPrintLayout") { c.sheet(7, 3, 18, 26, kBlue); c.lines(kSky, 11, 21, {10, 15, 20}, 1.6);
+    } else if (id == "wordFocusMode") {
+        c.pen(kBlue, 2.4); for (int sx : {0, 1}) for (int sy : {0, 1}) { const double x = sx ? 27 : 5, y = sy ? 27 : 5, dx = sx ? -6 : 6, dy = sy ? -6 : 6; p.drawLine(QPointF(x, y), QPointF(x + dx, y)); p.drawLine(QPointF(x, y), QPointF(x, y + dy)); }
+    } else if (id == "wordShowRuler") {
+        c.fill(kPale); p.drawRect(QRectF(3, 11, 26, 10)); c.pen(kBlue, 1.6); p.drawRect(QRectF(3, 11, 26, 10)); for (int i = 0; i < 6; ++i) p.drawLine(QPointF(7 + i * 4, 11), QPointF(7 + i * 4, i % 2 ? 15 : 18));
+    } else if (id == "wordZoomReset") { c.text("100%", QRectF(0, 2, 32, 28), 12, true, kBlue);
+    } else if (id == "wordZoomIn") { c.magnifier(13, 13, 7.5); c.plus(13, 13, kBlue, 3.5);
+    } else if (id == "wordZoomOut") { c.magnifier(13, 13, 7.5); c.minus(13, 13, kBlue, 3.5);
+    } else if (id == "wordPrint") {
+        c.sheet(9, 3, 14, 10); c.fill(kInk); p.drawRoundedRect(QRectF(3, 12, 26, 11), 2.5, 2.5); c.sheet(9, 19, 14, 10); c.fill(kGreen); p.drawEllipse(QPointF(25, 16), 1.4, 1.4);
+    } else if (id == "wordSearch") { c.magnifier(13, 13, 7);
+    } else { return false; }
+    return true;
+}
+
+QPixmap render(const QString &id, int logical, const QColor &accent) {
+    const qreal dpr = 2.0;
+    QPixmap pm(QSize(logical, logical) * dpr); pm.setDevicePixelRatio(dpr); pm.fill(Qt::transparent);
+    QPainter p(&pm); p.setRenderHint(QPainter::Antialiasing, true); p.setRenderHint(QPainter::TextAntialiasing, true);
+    p.scale(logical / 32.0, logical / 32.0);
+    Canvas c{p};
+    if (!draw(c, id, accent)) return {};
+    return pm;
+}
+
+} // namespace
+
+QIcon ribbonIcon(const QString &id, const QColor &accent) {
+    QIcon icon;
+    for (const int size : {16, 24, 32}) {
+        const QPixmap pm = render(id, size, accent);
+        if (pm.isNull()) return {};
+        icon.addPixmap(pm);
+    }
+    return icon;
 }
 
 } // namespace Simhi::Word
