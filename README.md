@@ -1,30 +1,30 @@
 # Simhi Office
 
-Simhi Office là nền tảng bộ ứng dụng văn phòng desktop **offline-first**, viết bằng C++23 và Qt 6, ưu tiên Debian/Linux. Không yêu cầu tài khoản hoặc Internet khi sử dụng. Repository sử dụng giấy phép MIT.
+Simhi Office is an **offline-first** desktop office suite platform written in C++23 and Qt 6, with a focus on Debian/Linux. No account or Internet connection is required to use it. This repository is licensed under the MIT License.
 
-## Trạng thái: MVP nền tảng 0.1
+## Status: Foundation MVP 0.1
 
-Đây **chưa phải** bộ Office hoàn chỉnh và chưa tương thích Microsoft Office. Các ứng dụng hiện có:
+This is **not yet** a complete office suite and is not yet fully compatible with Microsoft Office. Currently included apps:
 
-- **Office Hub:** tạo tài liệu, mở tệp, tối đa 10 tài liệu gần đây (đường dẫn lưu bằng `QSettings` trên máy).
-- **Simhi Word:** giao diện theo bố cục quen thuộc của Microsoft Word: thanh tiêu đề xanh có Quick Access (Lưu, Hoàn tác, Làm lại) và ô "Cho tôi biết bạn muốn làm gì…" (Alt+Q, tìm và chạy lệnh theo tên); ruy-băng gồm tab Tệp (mở menu tệp) và 7 tab Trang đầu, Chèn, Bố cục, Tham chiếu, Thư tín, Xem lại, Xem, mỗi tab chia nhóm có nhãn, nút lớn/nhỏ, menu thả xuống (chọn màu, lưới chọn cỡ bảng, thư viện kiểu); tab "Bố cục bảng" chỉ hiện khi con trỏ nằm trong bảng; thước kẻ cố định phía trên; màn hình soạn thảo chia trang thật như chế độ Print Layout của Word (từng trang có khoảng cách xám giữa các trang, lề trên/dưới áp dụng cho mỗi trang, ngắt trang được tôn trọng, đầu/chân trang và số trang vẽ ngay trên từng trang); cửa sổ không viền với thanh tiêu đề tự vẽ (kéo để di chuyển, nhấp đôi để phóng to, đổi cỡ ở mép); chế độ tối phủ toàn bộ ruy-băng, biểu tượng, menu và hộp thoại; chọn ảnh (nhấp vào ảnh) để hiện tab "Định dạng ảnh": xoay trái/phải/tùy góc, lật ngang/dọc, đổi kích thước, về kích thước gốc, vừa chiều rộng, cắt, thang xám, đảo màu, xóa, và kéo bốn góc ảnh để co giãn; thanh trạng thái có "Trang N / M" theo vị trí con trỏ, số từ, ngôn ngữ và thanh thu phóng 50–200% (thu phóng thật, không đổi cách ngắt trang). Cách chia trang trên màn hình và khi xuất PDF/in dùng cùng engine văn bản nhưng đo ở độ phân giải khác nhau, nên với tài liệu dài số trang có thể lệch 1 trang.
-  - *Định dạng:* phông, cỡ, màu, đậm/nghiêng/gạch chân/gạch ngang, chỉ số trên/dưới, tô sáng, đổi hoa/thường (giữ định dạng), xóa định dạng, cọ định dạng, căn lề, danh sách, thụt lề, giãn dòng, khoảng cách đoạn; thư viện kiểu: thường, Tiêu đề 1–3, Tựa đề, Phụ đề, Trích dẫn.
-  - *Chèn:* bảng (thêm/xóa hàng–cột, gộp/tách ô, hàng tiêu đề), ảnh, liên kết, ngắt trang, đường kẻ, ngày, ký hiệu.
-  - *Bố cục:* khổ giấy (A3/A4/A5/Letter/Legal), hướng giấy, lề (có sẵn mẫu), đầu trang/chân trang, đánh số trang — lưu cùng tệp `.simhiword` và dùng khi xuất PDF/in.
-  - *Tham chiếu:* mục lục (số trang tính bằng đúng bộ phân trang của PDF, cập nhật được), chú thích hình/bảng đánh số tự động, ngăn điều hướng theo tiêu đề.
-  - *Thư tín:* trộn thư từ CSV với trường `{{Tên trường}}`, mỗi bản ghi một trang.
-  - *Xem lại:* tìm/thay thế (phân biệt hoa thường, cả từ, biểu thức chính quy), thống kê (trang, từ, ký tự, đoạn, câu, thời gian đọc), mục tiêu số từ, đếm từ phần đang chọn.
-  - *Xem:* zoom, chế độ tối, dấu định dạng, chế độ đọc, chế độ tập trung (F11/Esc).
-  - *Tệp:* mở/lưu `.simhiword`, TXT, Markdown, HTML (UTF-8); xuất PDF, HTML (ảnh nhúng), Markdown, ODT; in; tạo từ mẫu (Báo cáo, Thư/Đơn, Sơ yếu lý lịch, Biên bản họp). Lưu TXT/Markdown mất định dạng và có cảnh báo.
-- **Simhi Excel:** chỉnh sửa ô và mở/lưu CSV UTF-8, hỗ trợ dấu phẩy, dấu ngoặc kép và xuống dòng trong trường. Dữ liệu ô là văn bản thuần, **không tính công thức**. Lưới mới có 100 hàng × 26 cột; tệp nhập được giới hạn 1.000 hàng × 256 cột. CSV không lưu định dạng.
-- **Simhi PowerPoint:** phác thảo nhiều trang chiếu dạng văn bản, thêm/xóa trang và lưu `.simhislides` (JSON). Chưa có bố cục, trình chiếu hoặc đối tượng đồ họa.
-- Hỏi trước khi đóng/mở đè lên tài liệu có thay đổi; ghi tệp bằng `QSaveFile` để tránh thay thế tệp khi ghi thất bại.
+- **Office Hub:** create documents, open files, and track up to 10 recent documents (paths stored locally via `QSettings`).
+- **Simhi Word:** interface modeled after the familiar Microsoft Word layout: blue title bar with Quick Access (Save, Undo, Redo) and a "Tell me what you want to do…" box (Alt+Q, search and run commands by name); ribbon with a File tab (opens the file menu) and 7 tabs—Home, Insert, Layout, References, Mailings, Review, View—each organized into labeled groups with large/small buttons and dropdown menus (color pickers, table size grid, style gallery); a contextual "Table Layout" tab that appears only when the cursor is inside a table; fixed top ruler; true paginated editor view like Word's Print Layout mode (each page separated by a gray gap, top/bottom margins applied per page, page breaks respected, headers/footers and page numbers rendered directly on each page); frameless window with a custom title bar (drag to move, double-click to maximize, resize at edges); dark mode covering the entire ribbon, icons, menus, and dialogs; click an image to show the "Picture Format" tab: rotate left/right/custom angle, flip horizontal/vertical, resize, reset size, fit to width, crop, grayscale, invert colors, delete, and drag the four corner handles to scale; status bar with "Page N / M" based on cursor position, word count, language, and a 50–200% zoom slider (true visual zoom without altering pagination). On-screen pagination and PDF/print export share the same text engine but measure at different resolutions, so very long documents may differ by 1 page.
+  - *Formatting:* font, size, color, bold/italic/underline/strikethrough, superscript/subscript, highlight, change case (preserving formatting), clear formatting, format painter, alignment, lists, indentation, line spacing, paragraph spacing; style gallery: Normal, Heading 1–3, Title, Subtitle, Quote.
+  - *Insert:* tables (add/delete rows & columns, merge/split cells, header row), images, links, page break, horizontal rule, date, symbols.
+  - *Layout:* paper size (A3/A4/A5/Letter/Legal), orientation, margins (with presets), headers/footers, page numbering—saved inside `.simhiword` files and used for PDF/print export.
+  - *References:* table of contents (page numbers computed using the exact PDF paginator, updatable), auto-numbered figure/table captions, navigation pane by heading.
+  - *Mailings:* mail merge from CSV using `{{Field Name}}` placeholders, one page per record.
+  - *Review:* find/replace (case-sensitive, whole word, regular expressions), statistics (pages, words, characters, paragraphs, sentences, reading time), word count goal, selection word count.
+  - *View:* zoom, dark mode, formatting marks, read mode, focus mode (F11/Esc).
+  - *File:* open/save `.simhiword`, TXT, Markdown, HTML (UTF-8); export PDF, HTML (with embedded images), Markdown, ODT; print; create from templates (Report, Letter, Resume, Meeting Minutes). Saving as TXT/Markdown strips formatting and displays a warning.
+- **Simhi Excel:** cell editing and UTF-8 CSV open/save, supporting commas, quotes, and newlines inside fields. Cell data is plain text with **no formula evaluation**. New sheets default to 100 rows × 26 columns; imported files are capped at 1,000 rows × 256 columns. CSV does not store formatting.
+- **Simhi PowerPoint:** multi-slide text outline editor with add/delete slide support and `.simhislides` (JSON) saving. No layouts, slideshow mode, or graphical objects yet.
+- Prompts before closing or overwriting a document with unsaved changes; writes files using `QSaveFile` to avoid corrupting existing files if a write fails.
 
-**Chưa hỗ trợ DOCX, XLSX, PPTX, ODF, SQLite, biểu đồ, animation, autosave hoặc recovery.** Không đổi đuôi các tệp nội bộ thành định dạng Office. Tương thích OOXML và bảo toàn nội dung khi mở/lưu là mục tiêu quan trọng, nhưng cần engine, bộ kiểm thử và các quyết định thư viện riêng trước khi có thể tuyên bố hỗ trợ.
+**Not yet supported: DOCX, XLSX, PPTX, ODF, SQLite, charts, animations, autosave, or recovery.** Do not rename internal file extensions to Office formats. OOXML compatibility and round-trip fidelity are major goals, but require dedicated engines, test suites, and library decisions before compatibility can be claimed.
 
-## Build trên Debian 12+
+## Build on Debian 12+
 
-Cần compiler hỗ trợ C++23, CMake ≥ 3.21, Ninja, Qt ≥ 6.4 (Core, Gui, Widgets, PrintSupport và Test). Ví dụ:
+Requires a C++23-capable compiler, CMake ≥ 3.21, Ninja, and Qt ≥ 6.4 (Core, Gui, Widgets, PrintSupport, and Test). Example:
 
 ```sh
 sudo apt update
@@ -35,33 +35,33 @@ ctest --test-dir build --output-on-failure
 ./build/simhi-office
 ```
 
-Tắt test nếu không cần Qt Test: `-DBUILD_TESTING=OFF`. Xây gói DEB trên Debian với `cmake --build build --target package`; CPack dùng `dpkg-shlibdeps` để xác định phụ thuộc runtime. Cài gói tạo ra bằng `sudo apt install ./build/simhi-office-*.deb`. Workflow GitHub Actions cũng build và kiểm thử trong container Debian 12, rồi tải gói DEB lên mục artifacts của lượt chạy. Cần kiểm thử gói trên hệ đích trước khi phát hành.
+Disable tests if Qt Test is not needed: `-DBUILD_TESTING=OFF`. Build a DEB package on Debian with `cmake --build build --target package`; CPack uses `dpkg-shlibdeps` to determine runtime dependencies. Install the generated package with `sudo apt install ./build/simhi-office-*.deb`. The GitHub Actions workflow also builds and tests inside a Debian 12 container and uploads the DEB package to the run artifacts. Be sure to test the package on the target system before releasing.
 
 ## AppImage (Linux x86_64)
 
-GitHub Actions build AppImage trong container Debian 12 và tải lên artifact `simhi-office-appimage-x86_64`. Tải và giải nén artifact, sau đó chạy:
+GitHub Actions builds an AppImage in a Debian 12 container and uploads the `simhi-office-appimage-x86_64` artifact. Download and extract the artifact, then run:
 
 ```sh
 chmod +x Simhi-Office-x86_64.AppImage
 ./Simhi-Office-x86_64.AppImage
 ```
 
-Bản này nhắm đến hệ Linux x86_64 có glibc từ Debian 12 trở lên, không đảm bảo chạy trên các bản phân phối cũ hơn. Một số hệ thống cần cài FUSE 2 để chạy AppImage; nếu không có FUSE, có thể chạy với `./Simhi-Office-x86_64.AppImage --appimage-extract-and-run`. Gói được tạo bằng linuxdeploy và plugin Qt tải từ GitHub, không cần mạng khi dùng ứng dụng.
+This build targets Linux x86_64 systems with glibc from Debian 12 or newer; older distributions are not guaranteed to work. Some systems require FUSE 2 to run AppImages; if FUSE is unavailable, run with `./Simhi-Office-x86_64.AppImage --appimage-extract-and-run`. The package is built with linuxdeploy and the Qt plugin downloaded from GitHub; no network access is needed to run the app.
 
-## Cấu trúc
+## Project Structure
 
-- `Core/`: CSV và file I/O dùng chung.
-- `Shared/`: chức năng cửa sổ editor, vòng đời tài liệu và lưu an toàn.
-- `OfficeHub/`: launcher và tài liệu gần đây.
-- `SimhiWord/`, `SimhiExcel/`, `SimhiPowerPoint/`: các editor.
-- `Resources/`: desktop entry và biểu tượng.
-- `Tests/`: kiểm thử core; `CMakeLists.txt` cấu hình build, test và gói DEB.
+- `Core/`: shared CSV and file I/O utilities.
+- `Shared/`: editor window base, document lifecycle, and safe saving.
+- `OfficeHub/`: launcher and recent documents list.
+- `SimhiWord/`, `SimhiExcel/`, `SimhiPowerPoint/`: the editors.
+- `Resources/`: desktop entry and application icon.
+- `Tests/`: core tests; `CMakeLists.txt` configures the build, tests, and DEB packaging.
 
-## Hướng phát triển
+## Roadmap
 
-1. Hoàn thiện mô hình tài liệu chung, SQLite cho metadata và kiểm thử xử lý tệp lỗi.
-2. Tích hợp thư viện ZIP/XML và xây các bộ đọc/ghi OOXML với test tương thích và round-trip; không tuyên bố bảo toàn bố cục, font, công thức, biểu đồ hay hiệu ứng khi chưa kiểm chứng.
-3. Mở rộng Word (bảng/ảnh), spreadsheet (công thức/charts), presentation (layout/objects), rồi đến ODF.
-4. Thêm autosave/recovery, templates, settings/theme và kiểm thử đóng gói Debian. Cloud/AI là tùy chọn, không phụ thuộc vào mạng.
+1. Finalize the shared document model, SQLite metadata storage, and malformed-file handling tests.
+2. Integrate ZIP/XML libraries and build OOXML readers/writers with compatibility and round-trip tests; do not claim full preservation of layouts, fonts, formulas, charts, or effects until verified.
+3. Expand Word (tables/images), spreadsheet (formulas/charts), presentation (layouts/objects), and then ODF support.
+4. Add autosave/recovery, templates, settings/themes, and Debian packaging tests. Cloud/AI features remain optional with no network requirement.
 
-Simhi Word tham khảo phạm vi tính năng của [WordCraft](https://github.com/storytold/wordcraft), không sử dụng mã nguồn WordCraft; hai dự án dùng engine và định dạng khác nhau. Đây không phải bản sao đầy đủ: chưa có DOCX, track changes, chú thích (comments), chú thích cuối trang, nhiều cột, bao quanh ảnh bằng văn bản, kiểm tra chính tả/ngữ pháp, macro, hay bố cục trang chính xác từng dòng như Word (chia trang hiển thị bằng engine văn bản của Qt: chưa có kiểm soát dòng mồ côi/góa, giữ đoạn cùng trang, hay bảng ngắt ngang trang). Mục lục là bản chụp tại thời điểm chèn (dùng "Cập nhật mục lục" sau khi sửa). Đầu/chân trang là một dòng chữ chung cho mọi trang (không soạn trực tiếp trên trang, đặt qua tab Chèn). Chế độ tối chỉ đổi nền khung soạn thảo; văn bản đã đặt màu tường minh giữ nguyên màu. HTML nội bộ dùng tập con do Qt hỗ trợ, không bảo đảm giữ nguyên mọi nội dung rich text dán từ ứng dụng khác. Ảnh được nhúng khi lưu `.simhiword`, tối đa 40 triệu pixel/ảnh và 100 MB/tài liệu. Các tệp `.simhiword` phiên bản 1 vẫn mở được; phiên bản 2 không mở được trong các bản Simhi Office cũ. Thiết lập trang nằm ở khóa tùy chọn `page` của tệp và bị các bản cũ bỏ qua. Định dạng nội bộ còn thử nghiệm, chưa đảm bảo ổn định lâu dài. Hãy giữ bản sao lưu tài liệu quan trọng.
+Simhi Word references the feature scope of [WordCraft](https://github.com/storytold/wordcraft), without using any WordCraft source code; the two projects use different engines and file formats. This is not a complete clone: DOCX, track changes, comments, footnotes, multi-column layouts, text wrapping around images, spelling/grammar checking, macros, and line-exact Word-compatible pagination are not yet implemented (pagination uses Qt's text engine: no widow/orphan control, keep-with-next, or tables splitting across pages). The table of contents is a snapshot at insertion time (use "Update Table of Contents" after editing). Headers/footers are a single shared line of text across all pages (configured via the Insert tab rather than edited directly on the page). Dark mode only changes the editor canvas background; text with explicit colors retains its color. Internal HTML uses the subset supported by Qt and does not guarantee full preservation of all rich text pasted from other applications. Images are embedded inside `.simhiword` files, limited to 40 million pixels per image and 100 MB per document. Version 1 `.simhiword` files remain readable; version 2 files cannot be opened in older builds of Simhi Office. Page setup is stored under the optional `page` key and ignored by older versions. Internal file formats are still experimental and long-term stability is not yet guaranteed. Please keep backups of important documents.
