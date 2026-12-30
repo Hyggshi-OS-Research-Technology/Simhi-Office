@@ -31,6 +31,7 @@ namespace Simhi::Word { class RibbonPage; }
 class WordWindow : public EditorWindow {
 public:
     explicit WordWindow(RecentCallback recent);
+    void setDarkMode(bool on);
 protected:
     bool loadDocument(const QString &path, QString &error) override;
     bool saveDocument(const QString &path, QString &error) override;
@@ -70,6 +71,7 @@ private:
     QImage pictureSource(const QString &resourceName) const;
     void updatePictureTab();
     void buildFileMenu();
+    void showEditorContextMenu(const QPoint &pos);
     void buildNavigation();
     void buildTellMe();
     void applyStyleIndex(int index);
@@ -90,7 +92,6 @@ private:
     void updateStatus(bool recount = true);
     void updatePageIndicator();
     void setFocusMode(bool on);
-    void setDarkMode(bool on);
     void setFormatMarks(bool on);
     void applyPainter(bool force = false);
     void triggerAutoSave();

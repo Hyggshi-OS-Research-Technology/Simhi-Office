@@ -7,17 +7,34 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets PrintSupport Sql)
 find_package(ZLIB REQUIRED)
 
-add_library(simhi_core Core/FileIO.cpp Core/Csv.cpp Core/Zip.cpp)
+add_library(simhi_core Core/FileIO.cpp Core/Csv.cpp Core/Zip.cpp Core/I18n.cpp)
 target_include_directories(simhi_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(simhi_core PUBLIC Qt6::Core ZLIB::ZLIB)
 
 add_library(simhi_word Shared/EditorWindow.cpp SimhiWord/WordWindow.cpp SimhiWord/WordFeatures.cpp SimhiWord/WordDocument.cpp SimhiWord/WordTools.cpp SimhiWord/WordDocx.cpp SimhiWord/WordAutoSave.cpp SimhiWord/WordSpellCheck.cpp SimhiWord/WordRuler.cpp SimhiWord/WordIcons.cpp SimhiWord/WordRibbon.cpp SimhiWord/WordPageEdit.cpp SimhiWord/WordTitleBar.cpp SimhiWord/WordImage.cpp)
 target_link_libraries(simhi_word PUBLIC simhi_core Qt6::Widgets Qt6::PrintSupport Qt6::Sql)
 
+add_library(simhi_excel
+    SimhiExcel/ExcelFormula.cpp
+    SimhiExcel/ExcelWorkbook.cpp
+    SimhiExcel/ExcelFormats.cpp
+    SimhiExcel/ExcelIcons.cpp
+    SimhiExcel/ExcelModel.cpp
+    SimhiExcel/SheetWindow.cpp
+    SimhiExcel/SheetFeatures.cpp)
+target_link_libraries(simhi_excel PUBLIC simhi_word)
+
+add_library(simhi_ppt
+    SimhiPowerPoint/PptIcons.cpp
+    SimhiPowerPoint/PptDocument.cpp
+    SimhiPowerPoint/SlideCanvas.cpp
+    SimhiPowerPoint/SlideShowDialog.cpp
+    SimhiPowerPoint/SlideWindow.cpp)
+target_link_libraries(simhi_ppt PUBLIC simhi_word)
+
 add_executable(simhi-office
-    OfficeHub/main.cpp OfficeHub/Hub.cpp
-    SimhiExcel/SheetWindow.cpp SimhiPowerPoint/SlideWindow.cpp)
-target_link_libraries(simhi-office PRIVATE simhi_word)
+    OfficeHub/main.cpp OfficeHub/Hub.cpp OfficeHub/SettingsWidget.cpp)
+target_link_libraries(simhi-office PRIVATE simhi_excel simhi_ppt)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -29,6 +46,14 @@ if(BUILD_TESTING)
     target_link_libraries(simhi-word-tests PRIVATE simhi_word Qt6::Test)
     add_test(NAME word COMMAND simhi-word-tests)
     set_tests_properties(word PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_executable(simhi-excel-tests Tests/ExcelTests.cpp)
+    target_link_libraries(simhi-excel-tests PRIVATE simhi_excel Qt6::Test)
+    add_test(NAME excel COMMAND simhi-excel-tests)
+    set_tests_properties(excel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_executable(simhi-ppt-tests Tests/PptTests.cpp)
+    target_link_libraries(simhi-ppt-tests PRIVATE simhi_ppt Qt6::Test)
+    add_test(NAME ppt COMMAND simhi-ppt-tests)
+    set_tests_properties(ppt PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 include(GNUInstallDirs)

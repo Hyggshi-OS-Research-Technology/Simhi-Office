@@ -27,6 +27,7 @@ void WordPageEdit::setDecor(const QString &header, const QString &footer, bool p
     header_ = header; footer_ = footer; pageNumbers_ = pageNumbers; viewport()->update();
 }
 void WordPageEdit::setColors(const QColor &desk, const QColor &edge, const QColor &ink) { desk_ = desk; edge_ = edge; ink_ = ink; viewport()->update(); }
+void WordPageEdit::setPagePlaceholder(const QString &text) { placeholder_ = text; QTextEdit::setPlaceholderText(QString()); viewport()->update(); }
 int WordPageEdit::pages() const { return qMax(1, document()->pageCount()); }
 double WordPageEdit::pageHeightPx() const { return g_.pageHeight * g_.zoom; }
 double WordPageEdit::pageWidthPx() const { return g_.pageWidth * g_.zoom; }
@@ -148,6 +149,19 @@ void WordPageEdit::paintEvent(QPaintEvent *event) {
     QPainter p(viewport()); p.setClipRegion(event->region()); p.setRenderHint(QPainter::TextAntialiasing);
     const double z = g_.zoom, pageW = pageWidthPx(), pageH = pageHeightPx(), gap = qMax(8.0, 14.0 * z);
     const double mt = g_.top * z, mb = g_.bottom * z, ml = g_.left * z, mr = g_.right * z;
+    if (document()->isEmpty() && !placeholder_.isEmpty()) {
+        const QRect cr = cursorRect();
+        const double x = cr.isValid() && cr.x() >= ml * 0.5 ? cr.x() + 2.0 : ml + 2.0;
+        const double y = cr.isValid() && cr.y() >= mt * 0.5 ? cr.y() : mt;
+        QFont pf = currentFont();
+        pf.setPointSizeF(pf.pointSizeF() > 0 ? pf.pointSizeF() * z : 12.0 * z);
+        p.setFont(pf);
+        QColor pc = palette().color(QPalette::PlaceholderText);
+        if (!pc.isValid() || pc.alpha() == 0) pc = QColor(0x9a, 0x9a, 0x9a);
+        p.setPen(pc);
+        p.drawText(QRectF(x, y, qMax(40.0, pageW - x - mr), qMax(24.0, double(cr.height()))),
+                   Qt::AlignLeft | Qt::AlignVCenter, placeholder_);
+    }
     QFont f = font(); f.setPointSizeF(9 * z); p.setFont(f);
     const int count = pages();
     for (int n = 0; n < count; ++n) {

@@ -483,7 +483,7 @@ void WordWindow::buildMailTools(Page *mailings) {
     });
     fields->addLarge(field);
     auto finishGroup = mailings->addGroup(tr("Hoàn tất"));
-    auto finish = addTool(tr("Hoàn tất & trộn…"), "wordMailMerge"); connect(finish, &QAction::triggered, this, [this] { startMailMerge(); });
+    auto finish = addTool(tr("Hoàn tất && trộn…"), "wordMailMerge"); connect(finish, &QAction::triggered, this, [this] { startMailMerge(); });
     finishGroup->addLarge(finish);
 }
 
@@ -522,6 +522,12 @@ void WordWindow::setFocusMode(bool on) {
 }
 void WordWindow::setDarkMode(bool on) {
     darkMode_ = on;
+    if (auto *darkAct = findChild<QAction *>(QStringLiteral("wordDarkMode"))) {
+        if (darkAct->isChecked() != on) {
+            QSignalBlocker b(darkAct);
+            darkAct->setChecked(on);
+        }
+    }
     editor_->setStyleSheet(on ? QStringLiteral("QTextEdit#wordEditor { background: #1f2328; color: #e6e6e6; selection-background-color: #3b6ea5; }") : QString());
     if (ruler_) ruler_->setDarkMode(on);
     applyOfficeTheme();
@@ -606,22 +612,36 @@ void WordWindow::printDocumentDialog() {
     QString error; if (!printDocument(*editor_->document(), settings_, printer, error)) QMessageBox::critical(this, tr("In"), error);
 }
 void WordWindow::buildFileMenu() {
-    auto file = menuBar()->actions().first()->menu(); const auto existing = file->actions(); QAction *before = existing.at(existing.size() - 2); // separator before "Đóng"
-    auto templatesMenu = new QMenu(tr("Tạo từ mẫu"), file); file->insertMenu(before, templatesMenu);
+    auto file = menuBar()->actions().first()->menu();
+    const auto existing = file->actions();
+    // Attach icons to EditorWindow's default Open / Save / Save As / Close actions
+    for (QAction *a : existing) {
+        const QString t = a->text();
+        if (t.contains(QStringLiteral("Mở")) || t.contains(QStringLiteral("Open"))) a->setIcon(Simhi::Word::ribbonIcon("wordOpen"));
+        else if (t.contains(QStringLiteral("Lưu")) || t.contains(QStringLiteral("Save"))) a->setIcon(Simhi::Word::ribbonIcon("wordSave"));
+        else if (t.contains(QStringLiteral("Đóng")) || t.contains(QStringLiteral("Close"))) a->setIcon(Simhi::Word::ribbonIcon("wordClose"));
+    }
+    QAction *before = existing.at(existing.size() - 2); // separator before "Đóng"
+    auto templatesMenu = new QMenu(tr("Tạo từ mẫu"), file);
+    templatesMenu->setIcon(Simhi::Word::ribbonIcon("wordNew"));
+    file->insertMenu(before, templatesMenu);
     for (const auto &t : templates()) {
         auto action = templatesMenu->addAction(t.title); action->setObjectName(QStringLiteral("wordTemplate_%1").arg(t.id));
         connect(action, &QAction::triggered, this, [this, t] { applyTemplate(t); });
     }
-    auto exportMenu = new QMenu(tr("Xuất"), file); file->insertMenu(before, exportMenu);
+    auto exportMenu = new QMenu(tr("Xuất"), file);
+    exportMenu->setIcon(Simhi::Word::ribbonIcon("wordExportPdf"));
+    file->insertMenu(before, exportMenu);
     const QList<QPair<QString, const char *>> exports{{QStringLiteral("pdf"), "wordExportPdf"}, {QStringLiteral("docx"), "wordExportDocx"}, {QStringLiteral("html"), "wordExportHtml"}, {QStringLiteral("md"), "wordExportMd"}, {QStringLiteral("odt"), "wordExportOdt"}};
     for (const auto &e : exports) {
-        auto action = exportMenu->addAction(tr("Xuất %1…").arg(e.first.toUpper())); action->setObjectName(QLatin1String(e.second));
+        auto action = exportMenu->addAction(Simhi::Word::ribbonIcon(QLatin1String(e.second)), tr("Xuất %1…").arg(e.first.toUpper()));
+        action->setObjectName(QLatin1String(e.second));
         const QString kind = e.first; connect(action, &QAction::triggered, this, [this, kind] { exportAs(kind); });
     }
-    auto recover = new QAction(tr("Khôi phục bản lưu tự động…"), file); recover->setObjectName("wordRecoverDrafts");
+    auto recover = new QAction(Simhi::Word::ribbonIcon("wordUndo"), tr("Khôi phục bản lưu tự động…"), file); recover->setObjectName("wordRecoverDrafts");
     file->insertAction(before, recover); connect(recover, &QAction::triggered, this, [this] { showRecoveryDialog(); });
-    auto setup = new QAction(tr("Thiết lập trang…"), file); file->insertAction(before, setup); connect(setup, &QAction::triggered, this, [this] { showPageSetup(); });
-    auto print = new QAction(tr("In…"), file); print->setObjectName("wordPrint"); print->setShortcut(QKeySequence::Print); file->insertAction(before, print);
+    auto setup = new QAction(Simhi::Word::ribbonIcon("wordMargins"), tr("Thiết lập trang…"), file); file->insertAction(before, setup); connect(setup, &QAction::triggered, this, [this] { showPageSetup(); });
+    auto print = new QAction(Simhi::Word::ribbonIcon("wordPrint"), tr("In…"), file); print->setObjectName("wordPrint"); print->setShortcut(QKeySequence::Print); file->insertAction(before, print);
     connect(print, &QAction::triggered, this, [this] { printDocumentDialog(); });
     file->insertSeparator(before);
 }
@@ -1029,4 +1049,52 @@ void WordWindow::setZoomPercent(int percent) {
     }
     if (zoomLabel_) zoomLabel_->setText(QStringLiteral("%1%").arg(zoomPercent_));
     updatePageCanvas();
+}
+
+void WordWindow::showEditorContextMenu(const QPoint &pos) {
+    QMenu menu(this);
+    const bool hasSel = editor_->textCursor().hasSelection();
+    auto *cut = menu.addAction(Simhi::Word::ribbonIcon("wordCut"), tr("Cắt"));
+    cut->setEnabled(hasSel);
+    connect(cut, &QAction::triggered, editor_, &QTextEdit::cut);
+    auto *copy = menu.addAction(Simhi::Word::ribbonIcon("wordCopy"), tr("Sao chép"));
+    copy->setEnabled(hasSel);
+    connect(copy, &QAction::triggered, editor_, &QTextEdit::copy);
+    connect(menu.addAction(Simhi::Word::ribbonIcon("wordPaste"), tr("Dán")), &QAction::triggered, editor_, &QTextEdit::paste);
+    connect(menu.addAction(tr("Chọn tất cả")), &QAction::triggered, editor_, &QTextEdit::selectAll);
+    menu.addSeparator();
+
+    auto addById = [this, &menu](const char *id, const QString &fallback) {
+        if (auto *a = findChild<QAction *>(QString::fromLatin1(id))) { menu.addAction(a); return; }
+        Q_UNUSED(fallback);
+    };
+    if (auto *a = findChild<QAction *>("wordBold")) menu.addAction(a);
+    if (auto *a = findChild<QAction *>("wordItalic")) menu.addAction(a);
+    if (auto *a = findChild<QAction *>("wordUnderline")) menu.addAction(a);
+    if (auto *a = findChild<QAction *>("wordStrike")) menu.addAction(a);
+    if (auto *a = findChild<QAction *>("wordClearFormat")) menu.addAction(a);
+    menu.addSeparator();
+
+    auto *alignMenu = menu.addMenu(Simhi::Word::ribbonIcon("wordAlignLeft"), tr("Căn lề"));
+    for (const auto &p : QList<QPair<const char *, QString>>{
+             {"wordAlignLeft", tr("Căn trái")}, {"wordAlignCenter", tr("Căn giữa")},
+             {"wordAlignRight", tr("Căn phải")}, {"wordAlignJustify", tr("Căn đều")}}) {
+        if (auto *a = findChild<QAction *>(QString::fromLatin1(p.first))) alignMenu->addAction(a);
+        else connect(alignMenu->addAction(Simhi::Word::ribbonIcon(QString::fromLatin1(p.first)), p.second), &QAction::triggered, this, [this, k = QString::fromLatin1(p.first)] {
+            if (k == "wordAlignLeft") editor_->setAlignment(Qt::AlignLeft);
+            else if (k == "wordAlignCenter") editor_->setAlignment(Qt::AlignHCenter);
+            else if (k == "wordAlignRight") editor_->setAlignment(Qt::AlignRight);
+            else editor_->setAlignment(Qt::AlignJustify);
+        });
+    }
+
+    auto *insertMenu = menu.addMenu(tr("Chèn"));
+    connect(insertMenu->addAction(tr("Bảng 3×3")), &QAction::triggered, this, [this] { insertTable(3, 3); });
+    connect(insertMenu->addAction(tr("Ngắt trang")), &QAction::triggered, this, [this] { insertPageBreak(); });
+    connect(insertMenu->addAction(tr("Ký hiệu…")), &QAction::triggered, this, [this] { showSymbols(); });
+    menu.addSeparator();
+
+    addById("wordFind", tr("Tìm & Thay thế"));
+    connect(menu.addAction(Simhi::Word::ribbonIcon("wordStats"), tr("Thống kê tài liệu…")), &QAction::triggered, this, [this] { showStats(); });
+    menu.exec(editor_->mapToGlobal(pos));
 }

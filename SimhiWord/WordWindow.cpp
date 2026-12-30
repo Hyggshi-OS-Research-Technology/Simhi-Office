@@ -28,6 +28,7 @@
 #include <QPrinter>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -100,7 +101,7 @@ WordWindow::WordWindow(RecentCallback recent)
     editor_->setObjectName("wordEditor");
     editor_->setFrameShape(QFrame::NoFrame);
     editor_->setAcceptRichText(true);
-    editor_->setPlaceholderText(tr("Bắt đầu viết tài liệu của bạn…"));
+    pageEdit_->setPagePlaceholder(tr("Bắt đầu viết tài liệu của bạn…"));
     editor_->setFont(QFont(QStringLiteral("Sans Serif"), 12));
     sheetLayout->addWidget(editor_, 0, Qt::AlignTop);
     canvasLayout->addWidget(pageSheet_, 0, Qt::AlignHCenter | Qt::AlignTop);
@@ -123,6 +124,8 @@ WordWindow::WordWindow(RecentCallback recent)
     connect(editor_->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this, [this] { updateEditorHeight(); updatePageIndicator(); });
     connect(scroll_->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this] { positionRuler(); });
     editor_->viewport()->installEventFilter(this);
+    editor_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(editor_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) { showEditorContextMenu(pos); });
     scroll_->viewport()->installEventFilter(this);
     installEventFilter(this); // window title changes feed the title bar
     autoSaveTimer_ = new QTimer(this); autoSaveTimer_->setInterval(30000);
@@ -130,7 +133,12 @@ WordWindow::WordWindow(RecentCallback recent)
     autoSaveTimer_->start();
     buildFileMenu();
     buildTellMe();
-    applyOfficeTheme();
+    darkMode_ = QSettings().value(QStringLiteral("hub/darkMode"), false).toBool();
+    if (auto *darkAct = findChild<QAction *>(QStringLiteral("wordDarkMode"))) {
+        QSignalBlocker b(darkAct);
+        darkAct->setChecked(darkMode_);
+    }
+    setDarkMode(darkMode_);
     updatePageCanvas();
     updateStatus();
     titleLabel_->setText(windowTitle());

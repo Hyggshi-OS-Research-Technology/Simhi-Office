@@ -22,7 +22,7 @@ namespace Simhi::Word {
 // ---------------------------------------------------------------- RibbonButton
 static QString wrapCaption(const QString &text) {
     QString t = text; t.remove(QChar(0x2026)); t = t.trimmed();
-    if (t.size() <= 8 || !t.contains(QLatin1Char(' '))) return t;
+    if (t.contains(QLatin1Char('\n')) || t.size() <= 8 || !t.contains(QLatin1Char(' '))) return t;
     const int mid = t.size() / 2; int best = -1;
     for (int i = 0; i < t.size(); ++i) if (t[i] == QLatin1Char(' ') && (best < 0 || qAbs(i - mid) < qAbs(best - mid))) best = i;
     return t.left(best) + QLatin1Char('\n') + t.mid(best + 1);

@@ -23,6 +23,7 @@ public:
     void setPageGeometry(const Geometry &geometry);
     void setDecor(const QString &header, const QString &footer, bool pageNumbers);
     void setColors(const QColor &desk, const QColor &edge, const QColor &ink);
+    void setPagePlaceholder(const QString &text);
     int pages() const;                // pages the text occupies (at least 1)
     double pageHeightPx() const;      // height of one page on screen
     double pageWidthPx() const;
@@ -43,7 +44,7 @@ private:
     int dragHandle_ = 0, dragSteps_ = 0; QPointF dragStart_; double dragWidth0_ = 0, dragRatio_ = 1;
     Geometry g_;
     QImage dpiDevice_{1, 1, QImage::Format_ARGB32};
-    QString header_, footer_;
+    QString header_, footer_, placeholder_;
     bool pageNumbers_ = true, applying_ = false;
     QColor desk_{0xe6, 0xe6, 0xe6}, edge_{0xc8, 0xc6, 0xc4}, ink_{0x6b, 0x6b, 0x6b};
 };
